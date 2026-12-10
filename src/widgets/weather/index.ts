@@ -4,6 +4,7 @@ import { Weather, type WeatherSettings } from "./Weather";
 export const weatherWidget: WidgetDefinition<WeatherSettings> = {
   id: "weather",
   title: "날씨",
+  description: "현재 날씨와 예보 — 가입·키 필요 없음",
   icon: "🌤️",
   component: Weather,
   defaultSize: { w: 300, h: 150 },

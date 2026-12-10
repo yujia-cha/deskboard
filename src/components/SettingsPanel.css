@@ -1,13 +1,9 @@
-.settings-backdrop { position: fixed; inset: 0; background: var(--scrim); z-index: 100; display: flex; align-items: center; justify-content: center; }
-.settings {
-  width: min(420px, 90vw); max-height: 85vh; overflow: auto;
-  background: var(--surface-strong);
-  border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px;
-  display: flex; flex-direction: column; gap: 14px;
-}
-.settings header { display: flex; justify-content: space-between; align-items: center; }
-.settings header button, .settings .link { background: transparent; border: 0; color: var(--text-dim); text-align: left; padding: 4px 0; }
-.settings header button:hover, .settings .link:hover { color: var(--text); }
+/* 설정 다이얼로그의 내용 (틀은 components/Dialog) */
+.settings { display: flex; flex-direction: column; gap: 14px; }
+/* 탭마다 내용 길이가 달라도 다이얼로그 크기는 그대로 — 가운데 정렬된 창이 탭을 바꿀 때마다 위아래로 튀지 않게 */
+.settings.tabbed { height: min(500px, calc(86vh - 80px)); gap: 10px; }
+.settings .link { background: transparent; border: 0; color: var(--text-dim); text-align: left; padding: 4px 0; }
+.settings .link:hover { color: var(--text); }
 .settings h4 { margin: 0 0 8px; font-size: var(--fs-label); text-transform: uppercase; letter-spacing: .06em; color: var(--text-dim); }
 .settings section { display: flex; flex-direction: column; gap: 8px; }
 .settings .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
@@ -15,11 +11,9 @@
   background: var(--fill); border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px; min-width: 160px;
 }
 .settings select option { background: var(--menu-bg); }
-.settings .widget-list { display: flex; flex-wrap: wrap; gap: 6px; }
-.settings .widget-list button, .settings .danger {
+.settings .danger {
   background: var(--fill); border: 1px solid var(--border); border-radius: 10px; padding: 6px 10px;
 }
-.settings .widget-list button:hover { border-color: var(--accent); }
 .settings .danger { color: var(--danger); align-self: flex-start; margin-top: 8px; }
 .dim { color: var(--text-dim); font-size: var(--fs-label); }
 .settings .preset-row { display: flex; gap: 4px; }
@@ -33,8 +27,20 @@
 }
 .settings .pair button:hover { border-color: var(--accent); background: var(--fill-hover); }
 .settings .pair input[type=number] { min-width: 70px; width: 70px; }
-.settings header span { display: inline-flex; gap: 6px; }
 .settings input[type="range"] { flex: 1; min-width: 90px; accent-color: var(--accent); }
 .settings .slider-value { min-width: 42px; text-align: right; white-space: nowrap; }
 /* 설정 폼의 설명 줄 (SettingField "note") */
 .settings .field-note { margin: 0; font-size: var(--fs-meta); line-height: 1.45; white-space: pre-line; }
+.settings .pair button:disabled { opacity: .5; }
+.settings .link { min-height: 28px; }
+
+/* 위젯 탭: 추가할 위젯 — 아이콘 + 제목 + 한 줄 설명 */
+.settings .widget-catalog { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.settings .widget-card {
+  display: flex; gap: 8px; align-items: flex-start; text-align: left;
+  background: var(--fill); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; min-height: 44px;
+}
+.settings .widget-card:hover { border-color: var(--accent); background: var(--fill-hover); }
+.settings .widget-card-icon { font-size: var(--fs-title); line-height: 1.3; }
+.settings .widget-card-title { display: block; font-weight: var(--fw-bold); font-size: var(--fs-sub); }
+.settings .widget-card-desc { display: block; color: var(--text-dim); font-size: var(--fs-meta); line-height: 1.4; margin-top: 2px; }

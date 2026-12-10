@@ -35,3 +35,11 @@
 .notes-grip:hover { opacity: 1 !important; color: var(--accent); }
 .notes-item.dragging { opacity: .55; }
 .notes-item.dragging .notes-grip { cursor: grabbing; opacity: 1; color: var(--accent); }
+
+/* 빈 위젯의 "보관함에서 불러오기" — 링크처럼 보이되 터치 타깃은 충분히 */
+.notes-archive-open {
+  align-self: flex-start; background: transparent; border: 0; padding: 4px 0; min-height: 28px;
+  color: var(--accent); font-size: var(--fs-label); text-align: left;
+}
+.notes-archive-open:hover { text-decoration: underline; }
+.notes-archive-list { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow: auto; }

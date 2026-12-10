@@ -4,6 +4,7 @@ import { SysMon, type SysMonSettings } from "./SysMon";
 export const sysmonWidget: WidgetDefinition<SysMonSettings> = {
   id: "sysmon",
   title: "시스템",
+  description: "CPU·메모리·GPU·네트워크 사용량",
   icon: "📊",
   component: SysMon,
   defaultSize: { w: 360, h: 270 },

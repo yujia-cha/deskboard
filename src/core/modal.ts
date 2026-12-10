@@ -40,5 +40,16 @@ export function nextFocusIndex(count: number, current: number, backwards: boolea
   return backwards ? (current - 1 + count) % count : (current + 1) % count;
 }
 
-export const FOCUSABLE =
-  'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+/**
+ * Tab 으로 닿는 요소. `tabindex="-1"` 은 뺀다 — 로빙 tabindex 를 쓰는 탭 목록(`components/Tabs`)에서
+ * 고르지 않은 탭까지 Tab 순서에 끼면 탭 넷을 하나씩 지나야 내용에 닿는다.
+ */
+const NOT_SKIPPED = ':not([tabindex="-1"])';
+export const FOCUSABLE = [
+  "button:not([disabled])",
+  "[href]",
+  'input:not([disabled]):not([type="hidden"])',
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  "[tabindex]",
+].map((sel) => sel + NOT_SKIPPED).join(", ");

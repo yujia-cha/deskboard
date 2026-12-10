@@ -52,3 +52,13 @@ export const useToast = create<ToastState>((set, get) => ({
 }));
 
 export const showToast = (t: Parameters<ToastState["show"]>[0]) => useToast.getState().show(t);
+
+/**
+ * 지금 떠 있는 토스트의 문구만 바꾼다 (되돌리기·남은 시간은 그대로).
+ * 위젯의 삭제 단계가 `confirm()` 직후 "보관함에 넣었어요" 처럼 무엇이 남았는지 덧붙일 때 쓴다.
+ * 떠 있는 토스트가 없으면 아무것도 하지 않는다.
+ */
+export function amendToast(message: (current: string) => string): void {
+  const cur = useToast.getState().current;
+  if (cur) useToast.setState({ current: { ...cur, message: message(cur.message) } });
+}

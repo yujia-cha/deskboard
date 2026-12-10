@@ -4,6 +4,7 @@ import { Playtime, type PlaytimeSettings } from "./Playtime";
 export const playtimeWidget: WidgetDefinition<PlaytimeSettings> = {
   id: "playtime",
   title: "플레이타임",
+  description: "오늘 게임·앱을 쓴 시간",
   icon: "🎮",
   component: Playtime,
   defaultSize: { w: 320, h: 180 },

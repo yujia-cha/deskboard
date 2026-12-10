@@ -47,6 +47,35 @@ export interface WidgetDefinition<S extends WidgetSettings = WidgetSettings> {
   settingsSchema?: SettingField[];
   /** 항상 정확히 하나만 존재하고 제거할 수 없다 (설정 위젯). */
   singleton?: boolean;
+  /**
+   * 위젯을 추가한 **직후** 한 번 띄우는 단계 (예: 폴더 — 새로 만들기/기존 폴더 연결).
+   * 위젯은 이미 캔버스에 놓인 상태다. `cancel` 하면 추가 자체가 없던 일이 된다.
+   * 컴포넌트가 직접 `components/Dialog` 를 그린다 — 생김새는 위젯마다 다르다.
+   */
+  addFlow?: ComponentType<AddFlowProps<S>>;
+  /**
+   * 지우기 **전에** 띄우는 단계 (예: 메모 — 보관/내보내기). 없으면 바로 지우고
+   * 실행 취소 토스트를 보여 준다. 있어도 `confirm` 뒤에는 같은 토스트가 뜬다.
+   */
+  removeFlow?: ComponentType<RemoveFlowProps<S>>;
+}
+
+export interface AddFlowProps<S extends WidgetSettings = WidgetSettings> {
+  instanceId: string;
+  settings: S;
+  /** 설정을 덮어쓰고 끝낸다. 바꿀 것이 없으면 빈 객체. */
+  done(patch: Partial<S>): void;
+  /** 추가를 취소한다 — 위젯이 사라진다. */
+  cancel(): void;
+}
+
+export interface RemoveFlowProps<S extends WidgetSettings = WidgetSettings> {
+  instanceId: string;
+  settings: S;
+  /** 지운다. `undo: false` 면 실행 취소를 보여 주지 않는다 (이미 되돌릴 수 없는 일을 했을 때). */
+  confirm(opts?: { undo?: boolean }): void;
+  /** 지우지 않는다. */
+  cancel(): void;
 }
 
 export function defaultsOf(schema?: SettingField[]): WidgetSettings {

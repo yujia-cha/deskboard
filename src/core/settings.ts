@@ -6,6 +6,7 @@ import { enable as enableAutostart, disable as disableAutostart } from "@tauri-a
 import { clampToBounds } from "./layout";
 import { WIDGETS, widgetById } from "../widgets/registry";
 import { defaultsOf, type WidgetSettings } from "../widgets/types";
+import { showToast } from "./toast";
 
 export type ThemeMode = "translucent" | "solid";
 /** 글자·표면 색 계열. "auto" 는 OS 테마를 따라간다. */
@@ -66,6 +67,11 @@ interface State extends Persisted {
   /** 배경화면을 어디서 얻었는지 — 설정 패널에 보여준다. 저장 안 함. */
   wallpaperSource: string | null;
   wallpaperError: string | null;
+  /**
+   * 지금 진행 중인 위젯 추가/삭제 단계 (`WidgetDefinition.addFlow`/`removeFlow`).
+   * `components/WidgetFlowHost` 가 이걸 보고 해당 위젯의 단계를 띄운다. 저장 안 함.
+   */
+  flow: WidgetFlow | null;
 
   load(): Promise<void>;
   setThemeMode(m: ThemeMode): void;
@@ -85,7 +91,18 @@ interface State extends Persisted {
   openSettings(instanceId?: string | null): void;
   closeSettings(): void;
   addWidget(widgetId: string): void;
-  removeWidget(instanceId: string): void;
+  /** 추가 단계를 마쳤다 — 고른 설정을 반영한다. */
+  finishAdd(instanceId: string, patch: WidgetSettings): void;
+  /** 추가 단계를 취소했다 — 방금 놓은 위젯을 흔적 없이 걷어낸다. */
+  cancelAdd(instanceId: string): void;
+  /**
+   * 사용자가 지우기를 눌렀다. 위젯에 `removeFlow` 가 있으면 그 단계를 먼저 띄우고,
+   * 없으면 바로 지운 뒤 실행 취소 토스트를 보여 준다. **UI 는 항상 이것을 부른다.**
+   */
+  requestRemove(instanceId: string): void;
+  cancelRemove(): void;
+  /** 실제로 지운다. 기본은 실행 취소 토스트를 함께 띄운다. */
+  removeWidget(instanceId: string, opts?: { undo?: boolean }): void;
   resetLayout(): void;
   moveResize(instanceId: string, rect: Partial<Pick<WidgetInstance, "x" | "y" | "w" | "h">>): void;
   /** 여러 위젯을 한 번에 옮긴다 (마키 선택 후 드래그). */
@@ -237,6 +254,25 @@ export function ensureSingletons(instances: WidgetInstance[]): WidgetInstance[] 
   return out;
 }
 
+export type WidgetFlow = { kind: "add" | "remove"; instanceId: string };
+
+/** 목록에서 하나를 뺀다. 되돌릴 때 같은 자리(그리기 순서)에 넣을 수 있게 위치도 돌려준다. */
+export function removeInstance(list: WidgetInstance[], id: string): { next: WidgetInstance[]; removed: WidgetInstance | null; index: number } {
+  const index = list.findIndex((i) => i.id === id);
+  if (index < 0) return { next: list, removed: null, index: -1 };
+  return { next: [...list.slice(0, index), ...list.slice(index + 1)], removed: list[index], index };
+}
+
+/**
+ * 지운 위젯을 되살린다. 같은 id 로 돌아오므로 그 위젯의 데이터(메모 목록·폴더)가 그대로 이어진다.
+ * 그 사이 같은 id 가 이미 돌아와 있으면(두 번 눌림) 그대로 둔다. `index` 가 범위를 벗어나면 끝에 붙인다.
+ */
+export function restoreInstance(list: WidgetInstance[], inst: WidgetInstance, index: number): WidgetInstance[] {
+  if (list.some((i) => i.id === inst.id)) return list;
+  const at = index >= 0 && index <= list.length ? index : list.length;
+  return [...list.slice(0, at), inst, ...list.slice(at)];
+}
+
 export function defaultInstances(): WidgetInstance[] {
   const mk = (widgetId: string, x: number, y: number, w: number, h: number): WidgetInstance =>
     ({ id: crypto.randomUUID(), widgetId, x, y, w, h, settings: defaultsOf(widgetById(widgetId)?.settingsSchema) });
@@ -273,6 +309,7 @@ export const useSettings = create<State>((set, get) => ({
   overlayRects: {},
   wallpaperSource: null,
   wallpaperError: null,
+  flow: null,
 
   async load() {
     const saved = await store.get<Partial<Persisted>>(KEY);
@@ -336,22 +373,60 @@ export const useSettings = create<State>((set, get) => ({
     const { w, h } = def.defaultSize;
     const { x, y } = findFreeSlot(get().instances, w, h);
     const inst: WidgetInstance = { id: crypto.randomUUID(), widgetId, x, y, w, h, settings: defaultsOf(def.settingsSchema) };
-    set({ instances: [...get().instances, inst], locked: false });
-    persist(get);
-  },
-  removeWidget(instanceId) {
-    const inst = get().instances.find((i) => i.id === instanceId);
-    if (inst && widgetById(inst.widgetId)?.singleton) return;
     set({
-      instances: get().instances.filter((i) => i.id !== instanceId),
-      selected: null,
-      selection: get().selection.filter((id) => id !== instanceId),
+      instances: [...get().instances, inst],
+      locked: false,
+      // 추가 단계가 있는 위젯은 설정 패널을 닫고 그 단계를 띄운다 — 두 모달이 겹치면 어느 쪽에 답하는지 헷갈린다.
+      ...(def.addFlow ? { flow: { kind: "add" as const, instanceId: inst.id }, settingsOpen: false, selected: null } : {}),
     });
     persist(get);
   },
+  finishAdd(instanceId, patch) {
+    if (get().flow?.instanceId === instanceId) set({ flow: null });
+    if (Object.keys(patch).length) get().updateWidgetSettings(instanceId, patch);
+  },
+  cancelAdd(instanceId) {
+    if (get().flow?.instanceId === instanceId) set({ flow: null });
+    get().removeWidget(instanceId, { undo: false });
+  },
+  requestRemove(instanceId) {
+    const inst = get().instances.find((i) => i.id === instanceId);
+    const def = inst && widgetById(inst.widgetId);
+    if (!inst || !def || def.singleton) return;
+    if (def.removeFlow) set({ flow: { kind: "remove", instanceId } });
+    else get().removeWidget(instanceId);
+  },
+  cancelRemove() {
+    if (get().flow?.kind === "remove") set({ flow: null });
+  },
+  removeWidget(instanceId, opts = {}) {
+    const def = widgetById(get().instances.find((i) => i.id === instanceId)?.widgetId ?? "");
+    if (!def || def.singleton) return;
+    const { next, removed, index } = removeInstance(get().instances, instanceId);
+    if (!removed) return;
+    const flow = get().flow;
+    set({
+      instances: next,
+      selected: get().selected === instanceId ? null : get().selected,
+      selection: get().selection.filter((id) => id !== instanceId),
+      flow: flow?.instanceId === instanceId ? null : flow,
+    });
+    persist(get);
+    if (opts.undo === false) return;
+    showToast({
+      message: `'${def.title}' 위젯을 지웠어요`,
+      action: { label: "되돌리기", run: () => { set({ instances: restoreInstance(get().instances, removed, index) }); persist(get); } },
+    });
+  },
   resetLayout() {
+    // 확인 창 대신 되돌리기 — 묻는 것보다 되돌릴 수 있게 하는 편이 덜 귀찮고 더 안전하다.
+    const before = get().instances;
     set({ instances: defaultInstances(), selected: null, selection: [] });
     persist(get);
+    showToast({
+      message: "기본 배치로 되돌렸어요",
+      action: { label: "되돌리기", run: () => { set({ instances: before }); persist(get); } },
+    });
   },
   moveResize(instanceId, rect) {
     set({ instances: get().instances.map((i) => (i.id === instanceId ? { ...i, ...rect } : i)) });

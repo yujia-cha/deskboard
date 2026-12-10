@@ -76,8 +76,8 @@ export function ClaudeUsage({ settings, size }: WidgetProps<ClaudeUsageSettings>
           ? <span className="cu-error" title={limits.error}>⚠ {limits.error}</span>
           : <span>{ago <= 0 ? "방금 동기화" : `${ago}분 전 동기화`}</span>}
         <span>
-          <button title="새로고침" onClick={() => invoke("refresh_claude_limits").catch(() => {})}>↻</button>
-          <button title="로그아웃" onClick={() => invoke("claude_logout").catch(() => {})}>⏻</button>
+          <button title="새로고침" aria-label="새로고침" onClick={() => invoke("refresh_claude_limits").catch(() => {})}>↻</button>
+          <button title="로그아웃" aria-label="로그아웃" onClick={() => invoke("claude_logout").catch(() => {})}>⏻</button>
         </span>
       </div>
       {settings.showLocalCost && usage && (

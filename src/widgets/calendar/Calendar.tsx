@@ -62,11 +62,11 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
   return (
     <div className="cal">
       <div className="cal-nav">
-        <button onClick={() => setCursor(subMonths(cursor, 1))}>‹</button>
+        <button onClick={() => setCursor(subMonths(cursor, 1))} aria-label="이전 달">‹</button>
         <button className="cal-month" onClick={() => { const t = new Date(); setCursor(startOfMonth(t)); setSelected(t); }}>
           {format(cursor, "yyyy년 M월", { locale: ko })}
         </button>
-        <button onClick={() => setCursor(addMonths(cursor, 1))}>›</button>
+        <button onClick={() => setCursor(addMonths(cursor, 1))} aria-label="다음 달">›</button>
       </div>
 
       <div className="cal-grid">
@@ -105,7 +105,7 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
               <i style={{ background: e.color || COLORS[0] }} />
               <span className="cal-ev-time">{e.all_day ? "종일" : e.starts_at.slice(11, 16)}</span>
               <span className="cal-ev-title">{e.title}</span>
-              <button title="삭제" onClick={(ev) => { ev.stopPropagation(); remove(e.id); }}>✕</button>
+              <button title="삭제" aria-label={`${e.title} 삭제`} onClick={(ev) => { ev.stopPropagation(); remove(e.id); }}>✕</button>
             </div>
           ))}
         </div>
@@ -128,7 +128,7 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
               onChange={(e) => setEditing({ ...editing, ends_at: e.target.value })} />
           </div>
           <div className="cal-row cal-colors">
-            {COLORS.map((c) => <button key={c} className={editing.color === c ? "on" : ""} style={{ background: c }} onClick={() => setEditing({ ...editing, color: c })} />)}
+            {COLORS.map((c) => <button key={c} className={editing.color === c ? "on" : ""} style={{ background: c }} aria-label={`색 ${COLORS.indexOf(c) + 1}`} aria-pressed={editing.color === c} onClick={() => setEditing({ ...editing, color: c })} />)}
           </div>
           <textarea placeholder="메모" rows={2} value={editing.note} onChange={(e) => setEditing({ ...editing, note: e.target.value })} />
           {error && <div className="cal-error">{error}</div>}

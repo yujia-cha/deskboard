@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultInstances, findFreeSlot, migrate, overlaps, resolvePalette } from "./settings";
+import { defaultInstances, findFreeSlot, migrate, overlaps, removeInstance, resolvePalette, restoreInstance } from "./settings";
 
 describe("layout", () => {
   it("default widgets do not overlap", () => {
@@ -72,5 +72,46 @@ describe("migrate: 폴더의 두 모드", () => {
 
   it("이미 source 가 있으면 건드리지 않는다", () => {
     expect(migrate("folder", { source: "link", dir: "D:/x" }, "abc-123")).toEqual({ source: "link", dir: "D:/x" });
+  });
+});
+
+describe("removeInstance / restoreInstance (지우기 되돌리기)", () => {
+  const mk = (id: string) => ({ id, widgetId: "clock", x: 0, y: 0, w: 10, h: 10, settings: {} });
+
+  it("removes one and reports where it was", () => {
+    // Arrange
+    const list = [mk("a"), mk("b"), mk("c")];
+    // Act
+    const r = removeInstance(list, "b");
+    // Assert
+    expect(r.next.map((i) => i.id)).toEqual(["a", "c"]);
+    expect(r.removed?.id).toBe("b");
+    expect(r.index).toBe(1);
+  });
+
+  it("does nothing for an unknown id", () => {
+    const list = [mk("a")];
+    const r = removeInstance(list, "zzz");
+    expect(r.next).toBe(list);
+    expect(r.removed).toBeNull();
+  });
+
+  it("restores at the same position with the same id (data stays linked)", () => {
+    // Arrange
+    const { next, removed, index } = removeInstance([mk("a"), mk("b"), mk("c")], "b");
+    // Act
+    const back = restoreInstance(next, removed!, index);
+    // Assert
+    expect(back.map((i) => i.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("appends when the old position no longer exists", () => {
+    const back = restoreInstance([mk("a")], mk("b"), 5);
+    expect(back.map((i) => i.id)).toEqual(["a", "b"]);
+  });
+
+  it("does not duplicate when restored twice", () => {
+    const once = restoreInstance([mk("a")], mk("b"), 1);
+    expect(restoreInstance(once, mk("b"), 1)).toBe(once);
   });
 });

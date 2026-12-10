@@ -4,11 +4,14 @@ import { useSettings } from "./core/settings";
 import { invokeInOrder, useEvent } from "./core/ipc";
 import { useWallpaper } from "./core/wallpaper";
 import { useOpenPopups } from "./core/dismiss";
+import { useOpenModals } from "./core/modal";
 import { keyboardWanted } from "./core/focus";
 import { startUpdater } from "./core/updater";
 import { Canvas } from "./components/Canvas";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { UpdateDot } from "./components/UpdateDot";
+import { Toasts } from "./components/Toasts";
+import { WidgetFlowHost } from "./components/WidgetFlowHost";
 import "./core/theme.css";
 import "./App.css";
 
@@ -46,7 +49,9 @@ export default function App() {
     };
   }, []);
   const openPopups = useOpenPopups();
-  const wantsKeyboard = keyboardWanted({ textFocus, locked, settingsOpen, openPopups });
+  // 다이얼로그(`components/Dialog`)도 팝업처럼 Esc·Tab 을 받아야 한다.
+  const openModals = useOpenModals();
+  const wantsKeyboard = keyboardWanted({ textFocus, locked, settingsOpen, openPopups: openPopups + openModals });
   // 바뀔 때만 보낸다. 백엔드는 참 → 거짓 전이에서 반환을 예약하므로 순서가 중요하다.
   useEffect(() => {
     invokeInOrder("ui_set_keyboard_wanted", { active: wantsKeyboard });
@@ -95,8 +100,9 @@ export default function App() {
       ...instances.map((i) => ({ x: i.x, y: i.y, w: i.w, h: i.h })),
       ...Object.values(overlayRects),
     ];
-    invoke("set_hit_regions", { rects, enabled: locked && !settingsOpen }).catch(console.warn);
-  }, [loaded, instances, overlayRects, locked, settingsOpen]);
+    // 다이얼로그는 화면 전체에 배경을 깐다 — 위젯 사각형만 받으면 배경 클릭이 바탕화면으로 빠진다.
+    invoke("set_hit_regions", { rects, enabled: locked && !settingsOpen && openModals === 0 }).catch(console.warn);
+  }, [loaded, instances, overlayRects, locked, settingsOpen, openModals]);
 
   if (!loaded) return null;
   return (
@@ -112,6 +118,8 @@ export default function App() {
         </div>
       )}
       <SettingsPanel />
+      <WidgetFlowHost />
+      <Toasts />
     </>
   );
 }

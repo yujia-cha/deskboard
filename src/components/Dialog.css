@@ -1,0 +1,39 @@
+.dialog-backdrop {
+  position: fixed; inset: 0; z-index: 200; background: var(--scrim);
+  display: flex; align-items: center; justify-content: center;
+}
+.dialog {
+  max-width: 92vw; max-height: 86vh; overflow: auto;
+  background: var(--surface-modal); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-pop);
+  padding: 18px; display: flex; flex-direction: column; gap: 10px;
+  animation: dialog-in var(--dur-fast) var(--ease);
+}
+@keyframes dialog-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.dialog:focus { outline: none; }
+.dialog-title { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-title); }
+.dialog-desc { color: var(--text-dim); font-size: var(--fs-label); line-height: 1.5; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.dialog-actions button, .dialog .btn {
+  background: var(--fill); border: 1px solid var(--border); border-radius: 8px;
+  padding: 6px 14px; min-height: 32px;
+}
+.dialog-actions button:hover, .dialog .btn:hover { background: var(--fill-hover); }
+.dialog-actions .primary { background: var(--accent); color: var(--on-light); border-color: transparent; font-weight: var(--fw-bold); }
+.dialog-actions .primary:hover { background: var(--accent); filter: brightness(1.08); }
+.dialog-actions .danger { color: var(--danger); }
+.dialog-actions .spacer { flex: 1; }
+.dialog input[type=text] {
+  background: var(--fill); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; width: 100%;
+}
+
+.dialog-option { border: 1px solid var(--border); border-radius: 10px; }
+.dialog-option.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.dialog-option-head {
+  display: flex; gap: 8px; width: 100%; text-align: left; align-items: flex-start;
+  background: transparent; border: 0; padding: 10px 12px; border-radius: 10px;
+}
+.dialog-option-mark { color: var(--accent); }
+.dialog-option-title { display: block; font-weight: var(--fw-bold); font-size: var(--fs-sub); }
+.dialog-option-detail { display: block; color: var(--text-dim); font-size: var(--fs-label); margin-top: 2px; line-height: 1.45; }
+.dialog-option-body { padding: 0 12px 12px 34px; display: flex; flex-direction: column; gap: 6px; }

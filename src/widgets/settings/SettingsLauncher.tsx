@@ -11,7 +11,7 @@ export function SettingsLauncher() {
   const setLocked = useSettings((s) => s.setLocked);
 
   return (
-    <button className="launcher" title={locked ? "편집 모드 — 위젯 이동·크기 조절" : "잠금"} onClick={() => setLocked(!locked)}>
+    <button className="launcher" title={locked ? "편집 모드 — 위젯 이동·크기 조절" : "잠금"} aria-label={locked ? "편집 모드 켜기" : "편집 모드 끄기(잠금)"} onClick={() => setLocked(!locked)}>
       ⚙
       <UpdateDot className="corner" />
     </button>

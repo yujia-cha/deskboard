@@ -171,6 +171,18 @@ npm run tauri build    # NSIS 설치 파일 → src-tauri/target/release/bundle/
   - 타이포: `--fs-value/-title/-sub/-label/-meta/-micro`, `--fw-value/-title/-bold/-label`
   - 모션: `--ease --dur --dur-fast` (`prefers-reduced-motion` 은 theme.css 가 전역으로 처리)
 - 위젯은 서로 import 하지 않는다. `core/`, `components/` 만.
+- **위젯 하나의 렌더 오류는 그 위젯 안에 갇힌다** (`components/ErrorBoundary.tsx` — `WidgetFrame` 이 감싼다,
+  설정이 바뀌면 다시 그려 본다). 위젯 밖 오류는 `AppErrorBoundary`(main.tsx)가 왼쪽 위 카드로 받는다.
+- 확인·선택은 네이티브 `confirm()` 대신 **`components/Dialog`** (포커스 이동·가두기·Esc·배경 클릭 닫기).
+  떠 있는 동안 `core/modal.ts` 가 세어 히트 영역을 끄고 키보드를 쥔다 — 직접 셀 필요 없다.
+  되돌릴 수 있는 일은 묻지 말고 하고 **`core/toast.ts::showToast` 로 "되돌리기"** 를 준다.
+- **위젯 삭제는 `requestRemove`** 로 부른다 (`removeWidget` 직접 호출 금지). 위젯은 `WidgetDefinition` 에
+  `removeFlow`(지우기 전 단계: 보관·내보내기)와 `addFlow`(추가 직후 단계: 폴더 연결/새로 만들기)를 둘 수 있다.
+  되돌리기는 **같은 id** 로 되살리므로 그 위젯의 데이터(메모·폴더)가 이어진다.
+- **CSP 가 켜져 있다** (`tauri.conf.json`). 이미지는 `self`·`data:`·`blob:`·Spotify CDN 만. 새 외부 이미지 호스트는
+  `img-src` 에 더한다. 개발 실행(`devCsp: null`)에는 걸리지 않으므로 **CSP 문제는 설치본에서만 보인다** —
+  외부 자원을 더했으면 `npm run tauri build` 결과로 확인한다. `style-src` 에는 Tauri 의 nonce 주입을 끈다
+  (`dangerousDisableAssetCspModification`) — nonce 가 있으면 `'unsafe-inline'` 이 무시된다.
 - 백엔드를 켜고 끄는 토글(`*_set_active` 류)은 **`core/ipc.ts::invokeInOrder`** 로 보낸다.
   `invoke` 는 도착 순서를 보장하지 않는데, StrictMode 가 effect 를 마운트→언마운트→마운트로
   돌리면 `true → false → true` 가 연달아 나간다. `false` 가 마지막에 닿으면 기능이 꺼진 채로

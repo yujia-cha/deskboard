@@ -125,6 +125,8 @@ export function Folder({ instanceId, settings, size, editing }: WidgetProps<Fold
         style={{ width: iconSize, height: iconSize }}
         onClick={() => setOpen((v) => !v)}
         title={settings.name}
+        aria-label={`${settings.name || "폴더"} 열기`}
+        aria-expanded={open}
       >
         {customImage ? (
           <img src={customImage} alt="" />

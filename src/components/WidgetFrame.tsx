@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as R
 import { contentScale, useSettings, type WidgetInstance } from "../core/settings";
 import { groupMove, resizeBox, type Box, type ResizeDir } from "../core/layout";
 import { widgetById } from "../widgets/registry";
+import { WidgetErrorBoundary } from "./ErrorBoundary";
 import "./WidgetFrame.css";
 
 /**
@@ -32,7 +33,7 @@ export function WidgetFrame({ inst, children }: { inst: WidgetInstance; children
   const setSelection = useSettings((s) => s.setSelection);
   const toggleSelected = useSettings((s) => s.toggleSelected);
   const openSettings = useSettings((s) => s.openSettings);
-  const removeWidget = useSettings((s) => s.removeWidget);
+  const requestRemove = useSettings((s) => s.requestRemove);
   const drag = useRef<{ mode: "move" | ResizeDir; sx: number; sy: number; box: Box; boxes: Box[] } | null>(null);
   const selected = selection.includes(inst.id);
 
@@ -133,12 +134,17 @@ export function WidgetFrame({ inst, children }: { inst: WidgetInstance; children
           {selected && selection.length > 1 && <span className="widget-group" title="함께 움직이는 위젯 수">⧉ {selection.length}</span>}
           <span className="widget-actions">
             {zoom !== 1 && <span className="widget-scale" title="내용 배율">{Math.round(zoom * 100)}%</span>}
-            <button title="설정" onClick={() => openSettings(inst.id)}>⚙</button>
-            {!def.singleton && <button title="제거" onClick={() => removeWidget(inst.id)}>✕</button>}
+            <button title="설정" aria-label={`${def.title} 설정`} onClick={() => openSettings(inst.id)}>⚙</button>
+            {!def.singleton && <button title="제거" aria-label={`${def.title} 제거`} onClick={() => requestRemove(inst.id)}>✕</button>}
           </span>
         </div>
       )}
-      <div className="widget-body" style={bodyStyle} ref={bodyRef}>{children(inner)}</div>
+      <div className="widget-body" style={bodyStyle} ref={bodyRef}>
+        {/* 설정이 바뀌면 다시 그려 본다 — 대개 그 설정이 원인이다 */}
+        <WidgetErrorBoundary title={def.title} resetKeys={[inst.settings]} onOpenSettings={() => openSettings(inst.id)}>
+          {children(inner)}
+        </WidgetErrorBoundary>
+      </div>
       {/* 크기 조절: 네 변 + 네 모서리. 모서리가 변보다 위에 와야 겹치는 자리에서 대각선이 이긴다. */}
       {!locked && RESIZE_DIRS.map((d) => (
         <div key={d} className={`widget-resize r-${d}`} title="크기 조절"

@@ -1,0 +1,10 @@
+.widget-error { display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-label); }
+.widget-error strong { font-size: var(--fs-sub); color: var(--warn); }
+.widget-error-detail { color: var(--text-dim); }
+.widget-error-actions { display: flex; gap: 6px; margin-top: 4px; }
+.widget-error-actions button { background: var(--fill); border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; min-height: 28px; }
+.widget-error-actions button:hover { background: var(--fill-hover); }
+.app-error {
+  position: fixed; left: 16px; top: 16px; width: 320px; max-height: 120px; overflow: hidden; padding: 12px 14px;
+  background: var(--surface-modal); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius);
+}

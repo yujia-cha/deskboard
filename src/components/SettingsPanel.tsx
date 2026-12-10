@@ -57,8 +57,8 @@ export function SettingsPanel() {
         <header>
           <strong>{def ? `${def.title} 설정` : "deskboard 설정"}</strong>
           <span>
-            {def && <button onClick={() => s.openSettings(null)} title="전체 설정">‹</button>}
-            <button onClick={s.closeSettings}>✕</button>
+            {def && <button onClick={() => s.openSettings(null)} title="전체 설정" aria-label="전체 설정으로">‹</button>}
+            <button onClick={s.closeSettings} aria-label="설정 닫기">✕</button>
           </span>
         </header>
 
@@ -107,7 +107,7 @@ export function SettingsPanel() {
               {def.settingsSchema?.filter((f) => fieldVisible(f, inst.settings)).map((f) => (
                 <Field key={f.key} f={f} value={inst.settings[f.key]} onChange={(v) => s.updateWidgetSettings(inst.id, { [f.key]: v })} />
               ))}
-              {!def.singleton && <button className="danger" onClick={() => { s.removeWidget(inst.id); }}>위젯 제거</button>}
+              {!def.singleton && <button className="danger" onClick={() => { s.requestRemove(inst.id); }}>위젯 제거</button>}
             </section>
           </>
         ) : (
@@ -197,7 +197,7 @@ export function SettingsPanel() {
             </section>
             <section>
               <h4>배치된 위젯</h4>
-              <button className="link" onClick={() => { if (confirm("모든 위젯을 기본 배치로 되돌릴까요?")) s.resetLayout(); }}>↺ 기본 레이아웃으로 초기화</button>
+              <button className="link" onClick={s.resetLayout} title="바로 되돌릴 수 있습니다">↺ 기본 레이아웃으로 초기화</button>
               {s.instances.map((i) => (
                 <button key={i.id} className="link" onClick={() => s.openSettings(i.id)}>
                   {widgetById(i.widgetId)?.icon} {widgetById(i.widgetId)?.title} <span className="dim">{i.w}×{i.h} @ {i.x},{i.y}</span>

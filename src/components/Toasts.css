@@ -1,0 +1,14 @@
+/* 편집 바(bottom: 12px)와 겹치지 않게 그 위에 띄운다 */
+.toast-region { position: fixed; left: 50%; bottom: 56px; transform: translateX(-50%); z-index: 300; pointer-events: none; }
+.toast {
+  pointer-events: auto; display: flex; align-items: center; gap: 12px;
+  background: var(--surface-modal); color: var(--text);
+  border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-pop);
+  padding: 6px 8px 6px 14px; font-size: var(--fs-sub); white-space: nowrap;
+  animation: toast-in var(--dur) var(--ease);
+}
+@keyframes toast-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.toast button { background: transparent; border: 0; border-radius: 8px; min-height: 28px; padding: 4px 8px; }
+.toast button:hover { background: var(--fill-hover); }
+.toast-action { color: var(--accent); font-weight: var(--fw-bold); }
+.toast-close { color: var(--text-dim); }

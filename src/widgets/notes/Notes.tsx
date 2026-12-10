@@ -160,7 +160,7 @@ export function Notes({ instanceId, settings, size }: WidgetProps<NotesSettings>
                 {n.text}
               </span>
             )}
-            <button className="notes-del" onClick={() => remove(n)} title="삭제">✕</button>
+            <button className="notes-del" onClick={() => remove(n)} title="삭제" aria-label={`${n.text} 삭제`}>✕</button>
           </div>
         ))}
       </div>
@@ -174,7 +174,7 @@ export function Notes({ instanceId, settings, size }: WidgetProps<NotesSettings>
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") add(); }}
         />
-        <button onClick={add} disabled={!draft.trim()} title="추가">＋</button>
+        <button onClick={add} disabled={!draft.trim()} title="추가" aria-label="할 일 추가">＋</button>
       </div>
     </div>
   );

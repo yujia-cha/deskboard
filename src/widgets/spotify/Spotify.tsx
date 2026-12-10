@@ -137,15 +137,15 @@ export function Spotify({ instanceId, settings, size }: WidgetProps<SpotifySetti
           )}
           <Progress playback={playback} />
           <div className="sp-controls">
-            <button onClick={() => control("previous")} title="이전">⏮</button>
-            <button className="sp-play" onClick={() => control(playback?.is_playing ? "pause" : "play")} title={playback?.is_playing ? "일시정지" : "재생"}>
+            <button onClick={() => control("previous")} title="이전" aria-label="이전 곡">⏮</button>
+            <button className="sp-play" onClick={() => control(playback?.is_playing ? "pause" : "play")} title={playback?.is_playing ? "일시정지" : "재생"} aria-label={playback?.is_playing ? "일시정지" : "재생"}>
               {playback?.is_playing ? "⏸" : "▶"}
             </button>
-            <button onClick={() => control("next")} title="다음">⏭</button>
+            <button onClick={() => control("next")} title="다음" aria-label="다음 곡">⏭</button>
             <span style={{ flex: 1 }} />
             <VolumeControl instanceId={instanceId} volume={volume} accent={accent} onVolumeChange={handleVolumeChange} onToggleMute={handleToggleMute} />
-            <button className="sp-icon" title="새로고침" onClick={() => invoke("spotify_refresh").catch((e) => setError(String(e)))}>↻</button>
-            <button className="sp-icon" title="로그아웃" onClick={() => invoke("spotify_logout")}>⏻</button>
+            <button className="sp-icon" title="새로고침" aria-label="새로고침" onClick={() => invoke("spotify_refresh").catch((e) => setError(String(e)))}>↻</button>
+            <button className="sp-icon" title="로그아웃" aria-label="로그아웃" onClick={() => invoke("spotify_logout")}>⏻</button>
           </div>
         </div>
       </div>

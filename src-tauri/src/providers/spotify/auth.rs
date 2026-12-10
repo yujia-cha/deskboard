@@ -2,6 +2,7 @@
 //! spotify-tui 의 `auth.py` 를 포팅했다: 루프백 서버로 리다이렉트를 받고, `state` 검증 후 토큰 교환.
 
 pub use crate::providers::oauth::{pkce_pair, random_state};
+use crate::providers::secrets;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -176,23 +177,30 @@ async fn token_from_response(res: reqwest::Response, fallback_refresh: Option<&s
 
 // --- 저장 ---------------------------------------------------------------
 
+/// 로그인 정보 파일 — DPAPI 로 암호화한다 (`providers/secrets`). client id 도 함께 들어 있다.
 pub fn auth_path(app_data: &Path) -> PathBuf {
-    app_data.join("spotify.json")
+    app_data.join("spotify.dat")
+}
+
+/// 0.4.x 까지 평문으로 쓰던 파일. 읽을 때 `auth_path` 로 옮기고 지운다.
+fn legacy_path(path: &Path) -> PathBuf {
+    path.with_file_name("spotify.json")
 }
 
 pub fn load(path: &Path) -> AuthFile {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    match secrets::load_migrating(path, &legacy_path(path)) {
+        Ok(Some(text)) => serde_json::from_str(&text).unwrap_or_default(),
+        Ok(None) => AuthFile::default(),
+        Err(e) => {
+            log::warn!("spotify: 로그인 정보를 읽지 못했습니다: {e}");
+            AuthFile::default()
+        }
+    }
 }
 
 pub fn save(path: &Path, f: &AuthFile) -> Result<(), AuthError> {
-    if let Some(p) = path.parent() {
-        std::fs::create_dir_all(p)?;
-    }
-    std::fs::write(path, serde_json::to_string_pretty(f).unwrap_or_default())?;
-    Ok(())
+    let json = serde_json::to_string(f).map_err(|e| AuthError::Invalid(e.to_string()))?;
+    secrets::save(path, &json).map_err(|e| AuthError::Invalid(e.to_string()))
 }
 
 #[cfg(test)]
@@ -232,5 +240,32 @@ mod tests {
         std::thread::sleep(Duration::from_millis(100));
         cancel.store(true, Ordering::Relaxed);
         assert!(matches!(h.join().unwrap(), Err(AuthError::Cancelled)));
+    }
+
+    #[test]
+    #[cfg(target_os = "windows")]
+    fn a_plain_login_file_from_an_old_version_is_encrypted_and_removed() {
+        // Arrange
+        let dir = tempfile::tempdir().unwrap();
+        let p = auth_path(dir.path());
+        let legacy = dir.path().join("spotify.json");
+        std::fs::write(&legacy, r#"{"client_id":"cid","token":{"access_token":"BQ-plain","refresh_token":"r","expires_at":1}}"#).unwrap();
+        // Act
+        let f = load(&p);
+        // Assert
+        assert_eq!(f.client_id, "cid");
+        assert_eq!(f.token.unwrap().access_token, "BQ-plain");
+        assert!(!legacy.exists());
+        assert!(!String::from_utf8_lossy(&std::fs::read(&p).unwrap()).contains("BQ-plain"));
+    }
+
+    #[test]
+    #[cfg(target_os = "windows")]
+    fn saving_then_loading_round_trips() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = auth_path(dir.path());
+        let f = AuthFile { client_id: "c".into(), redirect_uri: DEFAULT_REDIRECT_URI.into(), token: None };
+        save(&p, &f).unwrap();
+        assert_eq!(load(&p).client_id, "c");
     }
 }

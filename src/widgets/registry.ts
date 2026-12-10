@@ -8,6 +8,7 @@ import { sysmonWidget } from "./sysmon";
 import { claudeUsageWidget } from "./claude-usage";
 import { calendarWidget } from "./calendar";
 import { spotifyWidget } from "./spotify";
+import { youtubeWidget } from "./youtube";
 import { folderWidget } from "./folder";
 import { weatherWidget } from "./weather";
 import { notesWidget } from "./notes";
@@ -23,6 +24,7 @@ export const WIDGETS: WidgetDefinition<any>[] = [
   claudeUsageWidget,
   calendarWidget,
   spotifyWidget,
+  youtubeWidget,
   folderWidget,
   weatherWidget,
   notesWidget,

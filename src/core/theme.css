@@ -37,6 +37,7 @@
   /* --- 강조색 (settings.ts 가 덮어쓴다) --- */
   --accent: #7c9cff;
   --brand-spotify: #1ed760;
+  --brand-youtube: #ff0033;
 
   /* --- 표면 불투명도 (settings.ts 가 덮어쓴다) --- */
   --surface-alpha: 0.62;

@@ -1,0 +1,52 @@
+# 릴리스 전 점검용 설치 파일. 태그·릴리스를 만들지 않고 Actions 아티팩트로만 올린다.
+#
+# - `claude/preview-*` 브랜치에 밀거나 Actions 탭에서 수동 실행하면 돈다.
+# - 버전은 `<다음 버전>-rc.N` 으로 덮어쓴다 → 깔린 앱의 업데이터가 지금 릴리스(더 낮은 버전)로
+#   되돌리지 않고, 정식 릴리스가 나오면(rc 보다 높다) 그쪽으로 올라간다.
+# - 업데이터 서명 파일은 만들지 않는다(createUpdaterArtifacts=false) — 서명 키가 필요 없다.
+name: preview
+
+on:
+  push:
+    branches: ["claude/preview-*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "설치 파일 버전 (예: 0.4.4-rc.1)"
+        required: true
+        default: "0.4.4-rc.1"
+
+env:
+  PREVIEW_VERSION: ${{ inputs.version || '0.4.4-rc.1' }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+      - name: 설치 파일 빌드
+        shell: pwsh
+        run: |
+          @{ version = $env:PREVIEW_VERSION; bundle = @{ createUpdaterArtifacts = $false } } |
+            ConvertTo-Json -Depth 5 | Set-Content "$env:RUNNER_TEMP/preview.json" -Encoding utf8
+          npx tauri build --bundles nsis --config "$env:RUNNER_TEMP/preview.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deskboard-${{ env.PREVIEW_VERSION }}-setup
+          path: src-tauri/target/release/bundle/nsis/*-setup.exe
+          retention-days: 14
+          if-no-files-found: error

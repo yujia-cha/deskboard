@@ -12,12 +12,12 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "설치 파일 버전 (예: 0.4.4-rc.1)"
+        description: "설치 파일 버전 (예: 0.5.0-rc.1)"
         required: true
-        default: "0.4.4-rc.1"
+        default: "0.5.0-rc.1"
 
 env:
-  PREVIEW_VERSION: ${{ inputs.version || '0.4.4-rc.1' }}
+  PREVIEW_VERSION: ${{ inputs.version || '0.5.0-rc.1' }}
 
 jobs:
   build:

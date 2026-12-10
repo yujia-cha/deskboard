@@ -17,3 +17,13 @@
   color: var(--text-dim); font-size: var(--fs-micro); line-height: 1.2; padding: 4px;
 }
 .folder-unset:hover { border-color: var(--accent); color: var(--text); }
+
+/* --- 추가 단계 (FolderAddFlow) --- */
+.folder-flow-label { font-size: var(--fs-label); color: var(--text-dim); }
+.folder-flow-path {
+  font-size: var(--fs-label); background: var(--fill); border: 1px solid var(--border); border-radius: 8px;
+  padding: 6px 8px; word-break: break-all; line-height: 1.4;
+}
+.folder-flow-hint { font-size: var(--fs-meta); color: var(--text-dim); }
+.folder-flow-change { align-self: flex-start; }
+.folder-flow-error { color: var(--danger); font-size: var(--fs-label); }

@@ -1,0 +1,10 @@
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); flex: none; }
+.tab {
+  background: transparent; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px;
+  color: var(--text-dim); padding: 8px 12px; min-height: 36px; font-size: var(--fs-sub);
+  display: inline-flex; align-items: center; gap: 4px;
+}
+.tab:hover { color: var(--text); }
+.tab.on { color: var(--text); border-bottom-color: var(--accent); font-weight: var(--fw-bold); }
+/* 스크롤은 내용만 — 탭 줄은 제자리에 남는다. 높이는 쓰는 쪽이 정한다(설정은 고정 높이). */
+.tab-panel { display: flex; flex-direction: column; gap: 14px; padding: 4px 2px 2px; flex: 1; min-height: 0; overflow: auto; }

@@ -12,8 +12,10 @@ import "./Dialog.css";
  *
  * Esc 는 여기서 멈춘다 — 위로 올라가면 `App.tsx` 가 편집 모드까지 잠가 버린다.
  */
-export function Dialog({ title, description, children, actions, onClose, initialFocus, width = 360 }: {
+export function Dialog({ title, description, children, actions, headerActions, onClose, initialFocus, width = 360 }: {
   title: string;
+  /** 제목 오른쪽에 붙는 작은 버튼들 (닫기 ✕·뒤로 ‹ 등). 생략하면 제목만. */
+  headerActions?: ReactNode;
   description?: ReactNode;
   children?: ReactNode;
   /** 아래 버튼 줄. 주 버튼을 마지막에 둔다. */
@@ -51,7 +53,12 @@ export function Dialog({ title, description, children, actions, onClose, initial
     <div className="dialog-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={ref} className="dialog" role="dialog" aria-modal="true" aria-labelledby={titleId}
         aria-describedby={description ? descId : undefined} tabIndex={-1} style={{ width }} onKeyDown={onKeyDown}>
-        <h3 id={titleId} className="dialog-title">{title}</h3>
+        {headerActions ? (
+          <div className="dialog-head">
+            <h3 id={titleId} className="dialog-title">{title}</h3>
+            <span className="dialog-head-actions">{headerActions}</span>
+          </div>
+        ) : <h3 id={titleId} className="dialog-title">{title}</h3>}
         {description && <div id={descId} className="dialog-desc">{description}</div>}
         {children}
         {actions && <div className="dialog-actions">{actions}</div>}

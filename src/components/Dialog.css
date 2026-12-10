@@ -12,6 +12,13 @@
 @keyframes dialog-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 .dialog:focus { outline: none; }
 .dialog-title { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-title); }
+.dialog-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.dialog-head-actions { display: inline-flex; gap: 2px; }
+.dialog-head-actions button {
+  background: transparent; border: 0; color: var(--text-dim); border-radius: 8px;
+  min-width: 32px; min-height: 32px; font-size: var(--fs-title);
+}
+.dialog-head-actions button:hover { color: var(--text); background: var(--fill-hover); }
 .dialog-desc { color: var(--text-dim); font-size: var(--fs-label); line-height: 1.5; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 .dialog-actions button, .dialog .btn {

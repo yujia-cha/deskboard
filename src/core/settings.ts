@@ -52,6 +52,11 @@ interface Persisted {
   canvasMonitor: string | null;
   /** Windows 시작 시 실행. 기본 true — 사용자가 끄면 false 로 기억한다. */
   autostart: boolean;
+  /**
+   * 첫 실행 안내 카드를 닫았는가. **이 키가 없는 옛 저장값은 참으로 본다** — 이미 쓰던 사람에게
+   * 업데이트 후 갑자기 "시작하기" 가 뜨면 안 된다. 새로 설치한 사람(저장값 없음)만 거짓으로 시작한다.
+   */
+  onboarded: boolean;
   instances: WidgetInstance[];
 }
 
@@ -87,6 +92,8 @@ interface State extends Persisted {
   setAutoScale(v: boolean): void;
   setCanvasMonitor(name: string | null): void;
   setAutostart(v: boolean): Promise<void>;
+  /** 안내 카드를 닫는다 (다시 뜨지 않는다). `false` 로 다시 보이게 한다. */
+  setOnboarded(v: boolean): void;
   setLocked(v: boolean): void;
   openSettings(instanceId?: string | null): void;
   closeSettings(): void;
@@ -175,7 +182,7 @@ async function flush() {
     surfaceOpacity: s.surfaceOpacity, blurStrength: s.blurStrength, cornerRadius: s.cornerRadius,
     borderStrength: s.borderStrength, borderWidth: s.borderWidth,
     accent: s.accent, gridSnap: s.gridSnap, autoScale: s.autoScale,
-    canvasMonitor: s.canvasMonitor, autostart: s.autostart, instances: s.instances,
+    canvasMonitor: s.canvasMonitor, autostart: s.autostart, onboarded: s.onboarded, instances: s.instances,
   };
   await store.set(KEY, data);
   await store.save();
@@ -197,8 +204,14 @@ type R = { x: number; y: number; w: number; h: number };
 export type Rect = R;
 export const overlaps = (a: R, b: R) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
+/** 지금 창 크기. 창이 없거나(테스트) 아직 0 이면 흔한 1080p 작업영역으로 본다. */
+const viewport = () => ({
+  w: (typeof window !== "undefined" && window.innerWidth) || 1920,
+  h: (typeof window !== "undefined" && window.innerHeight) || 1040,
+});
+
 /** 기존 위젯과 겹치지 않는 첫 자리 (좌→우, 상→하, 40px 스텝). 못 찾으면 (24,24). */
-export function findFreeSlot(existing: R[], w: number, h: number, bounds = { w: window.innerWidth || 1920, h: window.innerHeight || 1040 }): { x: number; y: number } {
+export function findFreeSlot(existing: R[], w: number, h: number, bounds = viewport()): { x: number; y: number } {
   const STEP = 40, M = 24;
   for (let y = M; y + h <= bounds.h - M; y += STEP)
     for (let x = M; x + w <= bounds.w - M; x += STEP)
@@ -273,16 +286,38 @@ export function restoreInstance(list: WidgetInstance[], inst: WidgetInstance, in
   return [...list.slice(0, at), inst, ...list.slice(at)];
 }
 
-export function defaultInstances(): WidgetInstance[] {
-  const mk = (widgetId: string, x: number, y: number, w: number, h: number): WidgetInstance =>
-    ({ id: crypto.randomUUID(), widgetId, x, y, w, h, settings: defaultsOf(widgetById(widgetId)?.settingsSchema) });
+/** 저장값으로 안내 카드를 이미 봤는지 판단한다. 저장값이 없으면(새 설치) 아직이고, 키가 없는 옛 저장값은 본 것으로 친다. */
+export function onboardedFrom(saved: { onboarded?: unknown } | null | undefined): boolean {
+  if (!saved) return false;
+  return saved.onboarded !== false;
+}
+
+/**
+ * 처음 켠 사람이 보는 배치 — 로그인·키 없이 바로 값이 나오는 위젯만 둔다
+ * (Claude 사용량·Spotify·GitHub 는 로그인부터 요구해 첫 화면이 "빈 카드 + 로그인 버튼" 이 된다).
+ *
+ * 세 열: 시계·날씨·메모 | 캘린더 | 시스템, 톱니는 오른쪽 위 모서리.
+ * 톱니 자리를 화면 폭에서 계산하는 이유: 고정 x 로 두면 좁은 화면에서 밖으로, 넓은 화면에서 한가운데로 간다.
+ * 1366×728 작업영역(가장 흔한 작은 노트북)에서도 겹치지 않고 다 들어간다 — 테스트로 지킨다.
+ */
+export const DEFAULT_MARGIN = 24;
+const GAP = 16;
+export function defaultInstances(bounds = viewport()): WidgetInstance[] {
+  const size = (id: string) => widgetById(id)?.defaultSize ?? { w: 200, h: 120 };
+  const mk = (widgetId: string, x: number, y: number): WidgetInstance =>
+    ({ id: crypto.randomUUID(), widgetId, x, y, ...size(widgetId), settings: defaultsOf(widgetById(widgetId)?.settingsSchema) });
+  const M = DEFAULT_MARGIN;
+  const col1 = size("clock").w;
+  const col2x = M + col1 + GAP;
+  const col3x = col2x + size("calendar").w + GAP;
+  const gear = size("settings");
   return [
-    mk("settings", 1104, 24, 56, 56),
-    mk("clock", 24, 24, 300, 140),
-    mk("sysmon", 24, 184, 360, 240),
-    mk("claude-usage", 404, 24, 340, 150),
-    mk("spotify", 404, 194, 340, 320),
-    mk("calendar", 764, 24, 320, 400),
+    mk("clock", M, M),
+    mk("weather", M, M + size("clock").h + GAP),
+    mk("notes", M, M + size("clock").h + GAP + size("weather").h + GAP),
+    mk("calendar", col2x, M),
+    mk("sysmon", col3x, M),
+    mk("settings", Math.max(col3x + size("sysmon").w + GAP, bounds.w - M - gear.w), M),
   ];
 }
 
@@ -300,6 +335,7 @@ export const useSettings = create<State>((set, get) => ({
   autoScale: true,
   canvasMonitor: null,
   autostart: true,
+  onboarded: true,
   instances: [],
   loaded: false,
   locked: true,
@@ -318,6 +354,7 @@ export const useSettings = create<State>((set, get) => ({
       surfaceOpacity: 62, blurStrength: 3, cornerRadius: 16, borderStrength: 65, borderWidth: 1,
       accent: "#7c9cff", gridSnap: 8, autoScale: true, canvasMonitor: null, autostart: true,
       ...saved,
+      onboarded: onboardedFrom(saved),
       instances: saved?.instances ?? defaultInstances(),
     };
     // 레지스트리에서 사라진 위젯은 버리고, 스키마 기본값은 채운다.
@@ -362,6 +399,7 @@ export const useSettings = create<State>((set, get) => ({
     if (import.meta.env.DEV) return;
     await (autostart ? enableAutostart() : disableAutostart());
   },
+  setOnboarded(onboarded) { set({ onboarded }); persist(get); },
   // 잠그면 선택은 의미가 없다 — 다음 편집이 항상 빈 선택에서 시작하도록 비운다.
   setLocked(locked) { set(locked ? { locked, selection: [] } : { locked }); },
   openSettings(instanceId = null) { set({ settingsOpen: true, selected: instanceId }); },

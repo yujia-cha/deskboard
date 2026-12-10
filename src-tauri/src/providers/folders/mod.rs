@@ -2,6 +2,7 @@
 //!
 //! 이벤트: `folders://changed { dir }` (디렉터리 변경 시, `notify` 디바운스 300ms)
 
+mod create;
 mod fs;
 mod icon;
 
@@ -82,6 +83,42 @@ pub fn folder_ensure_dir(
     let target = super::data_dir(&app).join("folders").join(&instance_id);
     std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
     Ok(target.to_string_lossy().to_string())
+}
+
+/// "새 폴더 만들기" 의 기본 위치(`문서\Deskboard`) — 다이얼로그가 만들기 전에 보여 준다.
+/// 아직 없어도 된다 (만들 때 함께 만든다).
+#[tauri::command]
+pub fn folder_default_parent() -> Result<String, String> {
+    create::default_parent()
+        .map(|p| p.to_string_lossy().to_string())
+        .ok_or_else(|| "문서 폴더를 찾을 수 없습니다".into())
+}
+
+/// 폴더 위젯을 추가할 때 고른 "새 폴더 만들기". 만든 폴더의 전체 경로를 돌려준다.
+///
+/// - `parent` 가 없으면 기본 위치(`문서\Deskboard`)이고, 그것만은 없으면 함께 만든다.
+///   사용자가 고른 위치는 **이미 있어야** 한다 — 폴더 선택 창에서 고른 것이기 때문이다.
+/// - 이름이 겹치면 `이름 (2)` 처럼 비켜 간다. 있는 폴더를 새로 만든 것처럼 쓰지 않는다.
+/// - 위젯 설정에는 `source: "link"` + 이 경로로 저장한다 → 옛 버전도 그대로 연다.
+#[tauri::command]
+pub fn folder_create(parent: Option<String>, name: String) -> Result<String, String> {
+    let name = create::validate_folder_name(&name)?;
+    let parent = create::resolve_parent(parent.as_deref(), create::default_parent(), &|p: &Path| p.is_dir())?;
+    std::fs::create_dir_all(&parent).map_err(|e| format!("위치를 만들 수 없습니다: {e}"))?;
+    let target = create::unique_child(&parent, &name, &|p: &Path| p.exists())?;
+    // create_dir(_all 아님) — 그 사이 누가 같은 이름을 만들었으면 섞지 않고 실패한다.
+    std::fs::create_dir(&target).map_err(|e| format!("폴더를 만들 수 없습니다: {e}"))?;
+    Ok(target.to_string_lossy().to_string())
+}
+
+/// 위젯이 보는 폴더 자체를 탐색기로 연다 ("탐색기에서 열기").
+#[tauri::command]
+pub fn folder_open_dir(dir: String) -> Result<(), String> {
+    let p = Path::new(&dir);
+    if !p.is_absolute() || !p.is_dir() {
+        return Err("폴더를 찾을 수 없습니다".into());
+    }
+    shell_execute_open(p)
 }
 
 /// 목록 조회 + 아이콘 추출(COM, blocking)은 메인 스레드를 막지 않도록 blocking 풀에서 실행한다.

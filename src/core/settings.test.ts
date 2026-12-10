@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_MARGIN, defaultInstances, findFreeSlot, migrate, onboardedFrom, overlaps, removeInstance, resolvePalette, restoreInstance } from "./settings";
+import { DEFAULT_MARGIN, defaultInstances, findFreeSlot, migrate, onboardedFrom, overlaps, persistedFrom, removeInstance, resolvePalette, restoreInstance } from "./settings";
 
 describe("layout", () => {
   it("default widgets do not overlap", () => {
@@ -173,5 +173,43 @@ describe("onboardedFrom (첫 실행 안내)", () => {
 
   it("닫은 뒤에는 다시 뜨지 않는다", () => {
     expect(onboardedFrom({ onboarded: true })).toBe(true);
+  });
+});
+
+describe("persistedFrom (저장값 하위 호환)", () => {
+  it("0.4.x 의 blurStrength 는 버리고 나머지 값은 그대로 둔다", () => {
+    // Arrange
+    const old = { surfaceOpacity: 40, blurStrength: 5, cornerRadius: 8, onboarded: true, instances: [] };
+
+    // Act
+    const s = persistedFrom(old as never);
+
+    // Assert
+    expect("blurStrength" in s).toBe(false);
+    expect(s.surfaceOpacity).toBe(40);
+    expect(s.cornerRadius).toBe(8);
+    expect(s.instances).toEqual([]);
+  });
+
+  it("저장값이 없으면(새 설치) 기본값과 기본 배치를 쓴다", () => {
+    // Arrange · Act
+    const s = persistedFrom(undefined);
+
+    // Assert
+    expect(s.surfaceOpacity).toBe(62);
+    expect(s.onboarded).toBe(false);
+    expect(s.instances.map((i) => i.widgetId)).toEqual(defaultInstances().map((i) => i.widgetId));
+  });
+
+  it("비어 있는 옛 저장값에도 빠진 키를 기본값으로 채운다", () => {
+    // Arrange
+    const empty = {};
+
+    // Act
+    const s = persistedFrom(empty);
+
+    // Assert
+    expect(s.borderStrength).toBe(65);
+    expect(s.onboarded).toBe(true); // 키가 없는 옛 저장값 = 이미 본 사람
   });
 });

@@ -2,7 +2,7 @@
 .widget {
   position: absolute;
   display: flex; flex-direction: column;
-  background: transparent;   /* 실제 표면은 ::after 가 그린다 (::before 의 배경화면 위) */
+  background: transparent;   /* 실제 표면은 ::after 가 그린다 */
   border: var(--card-border);
   border-radius: var(--radius);
   box-shadow: var(--card-shadow), var(--card-highlight);
@@ -15,27 +15,8 @@
   to   { opacity: 1; transform: none; }
 }
 
-/*
- * 진짜 반투명 — 블러된 배경화면을 카드 위치에 맞춰 깐다.
- * 창이 작업영역 전체를 덮고 바탕화면 바로 위에 있으므로 좌표가 정확히 맞는다.
- *
- * --wallpaper-ox/oy = 배경화면 이미지의 원점이 창 좌표 어디에 있는가 (백엔드가 계산).
- * --wx/--wy         = 이 카드의 창 안 좌표.
- * background-position 은 "이미지 원점을 요소 원점 기준 어디에 둘지"이므로 그 차이다.
- * 부호를 뒤집으면 오프셋의 2배만큼 어긋난다.
- *
- * --wallpaper 가 none 이면 이 레이어는 보이지 않고 단색 --card-bg 만 남는다.
- */
-.widget::before {
-  content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none;
-  background-image: var(--wallpaper);
-  background-size: var(--wallpaper-w) var(--wallpaper-h);
-  background-position:
-    calc(var(--wallpaper-ox) - var(--wx))
-    calc(var(--wallpaper-oy) - var(--wy));
-  background-repeat: var(--wallpaper-repeat, no-repeat);
-}
-/* 카드 배경(반투명 --card-bg)은 배경화면 위에 겹쳐 얹는다 */
+/* 카드 표면(반투명 --card-bg). 뒤로는 바탕화면이 그대로 비친다 — 블러는 없다.
+ * (예전의 배경화면 블러 스냅샷은 라이브 배경화면과 어긋나 0.5.0 에서 뺐다. CLAUDE.md 참고) */
 .widget::after {
   content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none;
   background: var(--card-bg);

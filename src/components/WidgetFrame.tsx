@@ -121,8 +121,6 @@ export function WidgetFrame({ inst, children }: { inst: WidgetInstance; children
       style={{
         left: inst.x, top: inst.y, width: inst.w, height: inst.h,
         "--wpad": `${pad}px`,
-        // 카드 뒤 배경화면을 정렬하는 데 쓴다 (WidgetFrame.css 의 .widget::before)
-        "--wx": `${inst.x}px`, "--wy": `${inst.y}px`,
         ...(inst.accent ? { "--accent": inst.accent } : {}),
       } as CSSProperties}
       onPointerDown={(e) => e.stopPropagation()}

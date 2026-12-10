@@ -49,17 +49,6 @@
      카드 경계가 배경화면에 묻히지 않게 한다. 0 이면 거의 안 보이는 실선,
      1 이면 편집 모드 링에 가까운 또렷한 선. 팔레트마다 기준 알파가 다르다. */
   --border-k: 0.65;
-
-  /* --- 블러된 배경화면 (App.tsx 가 채운다) ---
-     창이 완전 투명이라 backdrop-filter 가 샘플링할 것이 없다. 대신 배경화면을 블러해서
-     카드 뒤에 위치를 맞춰 깐다 (WidgetFrame.css 의 .widget::before).
-     값이 없으면 none 이라 단색 표면으로 자연스럽게 폴백된다. */
-  --wallpaper: none;
-  --wallpaper-w: auto;
-  --wallpaper-h: auto;
-  --wallpaper-ox: 0px;
-  --wallpaper-oy: 0px;
-  --wallpaper-repeat: no-repeat;
 }
 
 /* --- 다크 팔레트 (기본) --- */

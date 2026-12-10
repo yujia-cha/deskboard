@@ -23,18 +23,15 @@ export interface WidgetInstance {
   accent?: string;
 }
 
-interface Persisted {
+export interface Persisted {
   themeMode: ThemeMode;
   palette: Palette;
   cardStyle: CardStyle;
-  /** 카드 표면의 불투명도 0~100. 낮출수록 뒤의 블러된 배경화면이 비친다. */
-  surfaceOpacity: number;
   /**
-   * 배경화면 블러 패스 수 1~6. **0 = 끔.** 기본 3 —
-   * 캡처를 GDI 안에서 줄여 받고 안 바뀌면 아무 일도 하지 않게 되어(`providers/wallpaper`)
-   * 상시로 켜 둘 만큼 싸졌다. 0 으로 내리면 백엔드 캡처 루프까지 멈춘다.
+   * 카드 표면의 불투명도 0~100. 낮출수록 뒤의 바탕화면이 비친다.
+   * (0.4.x 의 `blurStrength` 는 0.5.0 에서 기능과 함께 없어졌다 — `persistedFrom` 이 버린다.)
    */
-  blurStrength: number;
+  surfaceOpacity: number;
   /** 카드 모서리 반경 px. */
   cornerRadius: number;
   /**
@@ -70,8 +67,6 @@ interface State extends Persisted {
   /** 위젯 사각형 밖으로 펼쳐지는 팝업(폴더 등)의 히트 영역. 저장 안 함. */
   overlayRects: Record<string, Rect>;
   /** 배경화면을 어디서 얻었는지 — 설정 패널에 보여준다. 저장 안 함. */
-  wallpaperSource: string | null;
-  wallpaperError: string | null;
   /**
    * 지금 진행 중인 위젯 추가/삭제 단계 (`WidgetDefinition.addFlow`/`removeFlow`).
    * `components/WidgetFlowHost` 가 이걸 보고 해당 위젯의 단계를 띄운다. 저장 안 함.
@@ -84,7 +79,6 @@ interface State extends Persisted {
   setPalette(p: Palette): void;
   setCardStyle(c: CardStyle): void;
   setSurfaceOpacity(v: number): void;
-  setBlurStrength(v: number): void;
   setCornerRadius(v: number): void;
   setBorderStrength(v: number): void;
   setBorderWidth(v: number): void;
@@ -121,7 +115,6 @@ interface State extends Persisted {
   updateWidgetSettings(instanceId: string, patch: WidgetSettings): void;
   setInstanceAccent(instanceId: string, accent: string | null): void;
   setOverlayRect(id: string, rect: Rect | null): void;
-  setWallpaperStatus(source: string | null, error: string | null): void;
 }
 
 const store = new LazyStore("settings.json");
@@ -179,7 +172,7 @@ async function flush() {
   pending = null;
   const data: Persisted = {
     themeMode: s.themeMode, palette: s.palette, cardStyle: s.cardStyle,
-    surfaceOpacity: s.surfaceOpacity, blurStrength: s.blurStrength, cornerRadius: s.cornerRadius,
+    surfaceOpacity: s.surfaceOpacity, cornerRadius: s.cornerRadius,
     borderStrength: s.borderStrength, borderWidth: s.borderWidth,
     accent: s.accent, gridSnap: s.gridSnap, autoScale: s.autoScale,
     canvasMonitor: s.canvasMonitor, autostart: s.autostart, onboarded: s.onboarded, instances: s.instances,
@@ -292,6 +285,29 @@ export function onboardedFrom(saved: { onboarded?: unknown } | null | undefined)
   return saved.onboarded !== false;
 }
 
+/** 예전 버전이 저장했지만 지금은 쓰지 않는 키. 상태로 들여오지 않고, 다음 저장 때 디스크에서도 빠진다. */
+const REMOVED_KEYS = [
+  "blurStrength", // 0.5.0 — 배경화면 블러 제거 (라이브 배경화면과 어긋남)
+] as const;
+
+/**
+ * 디스크의 저장값(없거나 옛 버전일 수 있다)을 기본값으로 채운 `Persisted` 로 만든다.
+ * 없어진 키는 버린다 — 옛 저장값을 읽어도 오류가 나지 않고, 0.4.x 로 되돌려도
+ * 그쪽이 기본값으로 채우므로 양방향으로 안전하다.
+ */
+export function persistedFrom(saved: Partial<Persisted> | null | undefined): Persisted {
+  const rest: Record<string, unknown> = { ...saved };
+  for (const k of REMOVED_KEYS) delete rest[k];
+  return {
+    themeMode: "translucent", palette: "dark", cardStyle: "glass",
+    surfaceOpacity: 62, cornerRadius: 16, borderStrength: 65, borderWidth: 1,
+    accent: "#7c9cff", gridSnap: 8, autoScale: true, canvasMonitor: null, autostart: true,
+    ...(rest as Partial<Persisted>),
+    onboarded: onboardedFrom(saved),
+    instances: saved?.instances ?? defaultInstances(),
+  };
+}
+
 /**
  * 처음 켠 사람이 보는 배치 — 로그인·키 없이 바로 값이 나오는 위젯만 둔다
  * (Claude 사용량·Spotify·GitHub 는 로그인부터 요구해 첫 화면이 "빈 카드 + 로그인 버튼" 이 된다).
@@ -326,7 +342,6 @@ export const useSettings = create<State>((set, get) => ({
   palette: "dark",
   cardStyle: "glass",
   surfaceOpacity: 62,
-  blurStrength: 3,
   cornerRadius: 16,
   borderStrength: 65,
   borderWidth: 1,
@@ -343,20 +358,11 @@ export const useSettings = create<State>((set, get) => ({
   selected: null,
   selection: [],
   overlayRects: {},
-  wallpaperSource: null,
-  wallpaperError: null,
   flow: null,
 
   async load() {
     const saved = await store.get<Partial<Persisted>>(KEY);
-    const s: Persisted = {
-      themeMode: "translucent", palette: "dark", cardStyle: "glass",
-      surfaceOpacity: 62, blurStrength: 3, cornerRadius: 16, borderStrength: 65, borderWidth: 1,
-      accent: "#7c9cff", gridSnap: 8, autoScale: true, canvasMonitor: null, autostart: true,
-      ...saved,
-      onboarded: onboardedFrom(saved),
-      instances: saved?.instances ?? defaultInstances(),
-    };
+    const s = persistedFrom(saved);
     // 레지스트리에서 사라진 위젯은 버리고, 스키마 기본값은 채운다.
     const known = s.instances
       .filter((i) => widgetById(i.widgetId))
@@ -382,7 +388,6 @@ export const useSettings = create<State>((set, get) => ({
   setPalette(palette) { set({ palette }); applyTheme(get()); persist(get); },
   setCardStyle(cardStyle) { set({ cardStyle }); applyTheme(get()); persist(get); },
   setSurfaceOpacity(surfaceOpacity) { set({ surfaceOpacity }); applyTheme(get()); persist(get); },
-  setBlurStrength(blurStrength) { set({ blurStrength }); persist(get); },
   setCornerRadius(cornerRadius) { set({ cornerRadius }); applyTheme(get()); persist(get); },
   setBorderStrength(borderStrength) { set({ borderStrength }); applyTheme(get()); persist(get); },
   setBorderWidth(borderWidth) { set({ borderWidth }); applyTheme(get()); persist(get); },
@@ -508,7 +513,6 @@ export const useSettings = create<State>((set, get) => ({
     });
     persist(get);
   },
-  setWallpaperStatus(wallpaperSource, wallpaperError) { set({ wallpaperSource, wallpaperError }); },
   setOverlayRect(id, rect) {
     const next = { ...get().overlayRects };
     if (rect) next[id] = rect; else delete next[id];

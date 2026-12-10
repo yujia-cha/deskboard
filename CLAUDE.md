@@ -8,7 +8,7 @@ Windows 바탕화면에 상주하는 개인 위젯 대시보드 (Tauri 2 + React
 |---|---|---|
 | `clock` | 없음 | 순수 프론트. 스타일 8종 — 격자 숫자 4종(블록·네온·LED매트릭스·문자도트, `DotDigits` 공용) · 시스템 폰트 · 워드 클락(`words.ts`, en/ko) · 바이너리 · 피보나치(`oddtime.ts`) |
 | `sysmon` | `providers/sysmon` | **위젯이 떠 있을 때만 잰다**(`sysmon_set_active`, 위젯 수는 `sysmon/active.ts` 가 센다). sysinfo(CPU/RAM/네트워크) + nvidia-smi(GPU) + LibreHardwareMonitor(CPU 온도, 선택). CPU 상위 프로세스는 위젯이 켤 때만 수집(`sysmon_set_detail`) — 목록 갱신이 비싸다 |
-| `claude-usage` | `providers/claude_usage` | **구독 한도 %** (5시간 / 주간 전체모델): 위젯 내 OAuth 로그인(`auth.rs`, Claude Code 와 같은 PKCE 흐름·클라이언트 id, 코드 붙여넣기) → 토큰은 `%APPDATA%/com.user.deskboard/claude.json` → `api.anthropic.com/api/oauth/usage` 120초 폴링(429 시 5분 백오프) + 트랜스크립트 변경 시 즉시. Claude Code 의 credentials 파일은 건드리지 않음. 로컬 비용 추정(`*.jsonl` 파싱, `resources/pricing.json`)은 옵션 |
+| `claude-usage` | `providers/claude_usage` | **구독 한도 %** (5시간 / 주간 전체모델): 위젯 내 OAuth 로그인(`auth.rs`, Claude Code 와 같은 PKCE 흐름·클라이언트 id, 코드 붙여넣기) → 토큰은 `%APPDATA%/com.user.deskboard/claude.dat`(DPAPI) → `api.anthropic.com/api/oauth/usage` 120초 폴링(429 시 5분 백오프) + 트랜스크립트 변경 시 즉시. Claude Code 의 credentials 파일은 건드리지 않음. 로컬 비용 추정(`*.jsonl` 파싱, `resources/pricing.json`)은 옵션 |
 | `calendar` | `providers/calendar` | SQLite (`%APPDATA%/com.user.deskboard/calendar.sqlite`). 조회는 화면 범위와 **겹치는** 일정(`starts_at < to AND ends_at >= from`). 종일 일정의 종료일은 **그날 포함**. 여러 날 일정은 주 단위로 잘린 가로 막대(◂ ▸, 넘치면 +N) — 날짜 계산·줄 배치는 순수 함수 `calendar/span.ts`. 날짜를 끌면 그 기간으로 편집기가 열린다. 저장 시 종료<시작·형식 오류는 백엔드에서도 거부. 삭제는 묻지 않고 되돌리기 토스트 |
 | `spotify` | `providers/spotify` | PKCE 로그인, Web API 5초 폴링(위젯 표시 중에만). 위젯이 막 떴을 때·곡이 끝났을 때(`spotify_poll`)는 주기를 기다리지 않는다 — 진행 시간은 백엔드의 `fetched_at` 을 기준으로 **프론트의 `Progress` 안에서만** 1초마다 보간한다 |
 | `settings` | 없음 | 톱니바퀴 아이콘만 있는 정사각형(56×56). 클릭 = 편집 모드(잠금) 토글. 설정 패널 자체는 편집 모드의 편집 바 "⚙ 설정" 버튼이나 위젯 오버레이 ⚙ 로 연다 → `singleton` (항상 1개, 제거 불가, 로드 시 없으면 자동 추가·정사각형이 아니면 기본 크기로 보정) |
@@ -193,8 +193,9 @@ npm run tauri build    # NSIS 설치 파일 → src-tauri/target/release/bundle/
 - 편집 모드(잠금 해제)는 저장하지 않는다. 시작 시 항상 잠김.
 - 설정 저장 위치: `%APPDATA%/com.user.deskboard/`
   - `settings.json` (레이아웃·테마·모니터) · `calendar.sqlite` · `notes.sqlite` · `activity.sqlite`
-  - `spotify.json` / `claude.json` — 토큰이 **평문**이다. 새로 쓰는 비밀값은 `providers/secrets`
-    (Windows DPAPI, 현재 계정으로만 복호화)를 거친다: `github.dat`. 기존 둘의 이전은 남은 일.
+  - `github.dat` · `spotify.dat` · `claude.dat` — 토큰은 전부 `providers/secrets`(Windows DPAPI, 현재 계정으로만
+    복호화)를 거친다. 0.4.x 의 평문 `spotify.json`/`claude.json` 은 처음 읽을 때 `secrets::load_migrating` 이
+    암호화 파일로 옮기고 **평문을 지운다**(백업 없음 — 이전 버전으로 롤백하면 두 서비스는 다시 로그인).
   - `pricing.json` / `activity-rules.json` — 있으면 기본값을 덮어쓴다 (선택).
 
 ## 알려진 제약

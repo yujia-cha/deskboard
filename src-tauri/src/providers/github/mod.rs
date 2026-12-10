@@ -1,8 +1,8 @@
 //! GitHub — 기여도 잔디, 리뷰 요청·담당 이슈, 설정한 저장소의 PR/이슈/알림/CI.
 //!
 //! Personal Access Token 을 쓴다. OAuth Device Flow 보다 단순하고 스코프 통제가 명확하다.
-//! 토큰은 **DPAPI 로 암호화해** `github.dat` 에 둔다 (`providers/secrets`) — 평문으로 두는
-//! 기존 `spotify.json`/`claude.json` 과 달리, PAT 는 조직 저장소까지 열 수 있어 위험도가 다르다.
+//! 토큰은 **DPAPI 로 암호화해** `github.dat` 에 둔다 (`providers/secrets`).
+//! Spotify·Claude 토큰도 같은 방식이다 (`spotify.dat`/`claude.dat`).
 //!
 //! **호출은 주기마다 두 번뿐이다**: GraphQL 한 번(`parse::build_query` — 잔디·검색·저장소 전부)
 //! 과 REST `/notifications` 한 번(GraphQL 에는 알림이 없다). 저장소를 늘려도 호출 수는 그대로다.

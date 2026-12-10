@@ -120,6 +120,9 @@ npm run tauri build    # NSIS 설치 파일 → src-tauri/target/release/bundle/
     `WM_WINDOWPOSCHANGING` 으로 오므로, 거기서 `SWP_NOZORDER` 를 붙인다 (`window.rs::hold_z_proc`,
     `SetWindowSubclass`). **활성화·포커스·IME 는 그대로이고 올라가는 것만 빠진다.** 잠금 상태
     (히트 영역 켜짐)에서만 막고, 우리 자신의 교정(`enforce_z_order`)은 `OWN_Z_MOVE` 로 통과시킨다.
+  - **그래서 패널·다이얼로그·편집 모드가 열릴 때는 직접 올린다** (`set_hit_regions` 의 켜짐→꺼짐 전이,
+    `z_on_hit_change` → `raise_for_modal`, 닫히면 `lower_to_desktop`). 클릭 순간엔 아직 잠금이라 위 차단에
+    걸려 창이 바닥에 남고, 화면 가운데의 설정 패널이 앱 창 뒤에 숨었다 — 0.4.4 의 "톱니가 안 눌린다".
   탈락한 시도들은 `window.rs` 의 "Win+D 에서 살아남기" 머리말에 실측과 함께 남겨 두었다 —
   `WS_MINIMIZEBOX` 제거(이미 적용돼 있어 무의미) · topmost(이 창에서 `WS_EX_TOPMOST` 가 안 켜짐) ·
   `SetParent`(자식 창은 DWM 알파 합성을 못 받아 아이콘이 사라짐) ·

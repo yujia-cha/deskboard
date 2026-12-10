@@ -134,7 +134,7 @@
 :root,
 :root[data-card-style="glass"] {
   --card-bg: var(--surface);
-  --card-border: var(--border-w) solid var(--border);
+  --card-border: var(--border-w) solid var(--card-border-color, var(--border));
   --card-shadow: var(--shadow-card);
   /* 상단 1px 하이라이트 — 반투명 표면에서 카드 경계가 살아난다 */
   --card-highlight: inset 0 1px 0 rgba(255, 255, 255, calc(0.06 + 0.22 * var(--border-k)));
@@ -144,7 +144,7 @@
 }
 :root[data-card-style="minimal"] {
   --card-bg: var(--surface);
-  --card-border: var(--border-w) solid var(--border);
+  --card-border: var(--border-w) solid var(--card-border-color, var(--border));
   --card-shadow: none;
   --card-highlight: none;
 }

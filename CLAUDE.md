@@ -83,11 +83,13 @@ npm run tauri build    # NSIS 설치 파일 → src-tauri/target/release/bundle/
   모양은 `<html>` 의 세 속성이 결정한다 (`settings.ts::applyTheme`):
   `data-theme-mode`(translucent|solid) · `data-palette`(dark|light, 설정의 `auto` 는 OS 테마 추종) ·
   `data-card-style`(glass|minimal|borderless|none).
-  카드 불투명도·블러 강도·모서리 반경·**테두리 진하기·두께**는 설정 슬라이더 →
+  카드 불투명도·블러 강도·모서리 반경·**테두리 진하기·두께·색**은 설정 슬라이더 →
   `--surface-alpha`/`--radius`/`--border-k`/`--border-w`. `--border-k`(0~1)는 팔레트별 기준
   알파에 섞여 `--border` 와 `--card-highlight` 를 함께 진하게 한다 — 기본 0.65 로, 배경화면
   위에서 카드 경계가 묻히지 않는 값이다. 두께(`--border-w`, 1~6px)는 **따로 둔다** —
   얇고 진한 선과 두껍고 은은한 선은 다른 모양이다.
+  테두리 **색**(`borderColor`: auto/accent/#hex, `core/borderColor.ts`)은 카드 테두리(`--card-border-color`)만 바꾸고
+  버튼·입력란이 쓰는 `--border` 는 그대로 둔다. 진하기는 고른 색에도 적용된다(25~100% 로 섞음).
 - 창은 선택 모니터의 작업영역(`GetMonitorInfoW.rcWork`) 전체를 덮는다 (`window.rs::fit_to_work_area`, 2초마다 변화 감지). 위젯 좌표 = 작업영역 좌표.
 - **z-order 는 불변식 하나로 관리한다 — 바탕화면 바로 위, 나머지 앱 아래**
   (`window.rs::enforce_z_order`). Win+D 가 Progman 을 끌어올리면 다시 그 위로 돌아간다.

@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { enable as enableAutostart, disable as disableAutostart } from "@tauri-apps/plugin-autostart";
 import { clampToBounds } from "./layout";
+import { cardBorderColorCss, normalizeBorderColor, type BorderColor } from "./borderColor";
 import { WIDGETS, widgetById } from "../widgets/registry";
 import { defaultsOf, type WidgetSettings } from "../widgets/types";
 import { showToast } from "./toast";
@@ -44,6 +45,8 @@ interface Persisted {
   borderStrength: number;
   /** 카드 테두리 두께 px 1~6. 진하기와 따로 둔다 — 두께와 진하기는 다른 축이다. */
   borderWidth: number;
+  /** 카드 테두리 색 — "auto"(팔레트) · "accent" · "#rrggbb" (`core/borderColor.ts`). */
+  borderColor: BorderColor;
   accent: string;
   gridSnap: number;
   /** 위젯 내용을 크기에 맞춰 확대/축소 */
@@ -88,6 +91,7 @@ interface State extends Persisted {
   setCornerRadius(v: number): void;
   setBorderStrength(v: number): void;
   setBorderWidth(v: number): void;
+  setBorderColor(c: BorderColor): void;
   setAccent(c: string): void;
   setAutoScale(v: boolean): void;
   setCanvasMonitor(name: string | null): void;
@@ -145,7 +149,7 @@ export const resolvePalette = (
 type ThemeBits = Pick<
   Persisted,
   | "themeMode" | "palette" | "cardStyle" | "accent"
-  | "surfaceOpacity" | "cornerRadius" | "borderStrength" | "borderWidth"
+  | "surfaceOpacity" | "cornerRadius" | "borderStrength" | "borderWidth" | "borderColor"
 >;
 
 function applyTheme(s: ThemeBits) {
@@ -158,6 +162,9 @@ function applyTheme(s: ThemeBits) {
   d.style.setProperty("--radius", `${clamp(s.cornerRadius, 0, 40)}px`);
   d.style.setProperty("--border-k", String(clamp(s.borderStrength, 0, 100) / 100));
   d.style.setProperty("--border-w", `${clamp(s.borderWidth, 1, 6)}px`);
+  const cardBorder = cardBorderColorCss(s.borderColor, s.borderStrength);
+  if (cardBorder) d.style.setProperty("--card-border-color", cardBorder);
+  else d.style.removeProperty("--card-border-color");
 }
 
 const clamp = (v: number, lo: number, hi: number) =>
@@ -180,7 +187,7 @@ async function flush() {
   const data: Persisted = {
     themeMode: s.themeMode, palette: s.palette, cardStyle: s.cardStyle,
     surfaceOpacity: s.surfaceOpacity, blurStrength: s.blurStrength, cornerRadius: s.cornerRadius,
-    borderStrength: s.borderStrength, borderWidth: s.borderWidth,
+    borderStrength: s.borderStrength, borderWidth: s.borderWidth, borderColor: s.borderColor,
     accent: s.accent, gridSnap: s.gridSnap, autoScale: s.autoScale,
     canvasMonitor: s.canvasMonitor, autostart: s.autostart, onboarded: s.onboarded, instances: s.instances,
   };
@@ -330,6 +337,7 @@ export const useSettings = create<State>((set, get) => ({
   cornerRadius: 16,
   borderStrength: 65,
   borderWidth: 1,
+  borderColor: "auto",
   accent: "#7c9cff",
   gridSnap: 8,
   autoScale: true,
@@ -354,6 +362,7 @@ export const useSettings = create<State>((set, get) => ({
       surfaceOpacity: 62, blurStrength: 3, cornerRadius: 16, borderStrength: 65, borderWidth: 1,
       accent: "#7c9cff", gridSnap: 8, autoScale: true, canvasMonitor: null, autostart: true,
       ...saved,
+      borderColor: normalizeBorderColor(saved?.borderColor),
       onboarded: onboardedFrom(saved),
       instances: saved?.instances ?? defaultInstances(),
     };
@@ -386,6 +395,7 @@ export const useSettings = create<State>((set, get) => ({
   setCornerRadius(cornerRadius) { set({ cornerRadius }); applyTheme(get()); persist(get); },
   setBorderStrength(borderStrength) { set({ borderStrength }); applyTheme(get()); persist(get); },
   setBorderWidth(borderWidth) { set({ borderWidth }); applyTheme(get()); persist(get); },
+  setBorderColor(c) { set({ borderColor: normalizeBorderColor(c) }); applyTheme(get()); persist(get); },
   setAccent(accent) { set({ accent }); applyTheme(get()); persist(get); },
   setAutoScale(autoScale) { set({ autoScale }); persist(get); },
   setCanvasMonitor(canvasMonitor) {

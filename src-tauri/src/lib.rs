@@ -74,6 +74,7 @@ pub fn run() {
             providers::calendar::calendar_list,
             providers::calendar::calendar_upsert,
             providers::calendar::calendar_delete,
+            providers::calendar::calendar_detach,
             providers::spotify::spotify_status,
             providers::spotify::spotify_playlists,
             providers::spotify::spotify_last_playback,

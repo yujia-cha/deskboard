@@ -17,7 +17,9 @@ export interface SpanEvent {
   repeat_until?: string;
   /** 시작 몇 분 전 알림. -1 = 없음. 종일은 그날 오전 9시 기준 */
   remind_min?: number;
-  /** 반복 회차일 때만 — 원본의 시작·종료 (편집기는 원본을 연다) */
+  /** 반복에서 빠진 회차의 시작일들(쉼표 구분) — "이 일정만" 고치거나 지운 회차 */
+  repeat_except?: string;
+  /** 반복 회차일 때만 — 원본의 시작·종료 */
   series_starts_at?: string;
   series_ends_at?: string;
 }
@@ -30,6 +32,43 @@ export function seriesOf<E extends SpanEvent>(e: E): E {
   if (!e.series_starts_at || !e.series_ends_at) return e;
   const { series_starts_at, series_ends_at, ...rest } = e;
   return { ...rest, starts_at: series_starts_at, ends_at: series_ends_at } as E;
+}
+
+/** 반복 회차인가 — 고치거나 지울 때 "이 일정만 / 모든 반복" 을 묻는다. */
+export const isOccurrence = (e: SpanEvent) => !!e.repeat && !!e.series_starts_at;
+
+/** 빠진 회차 목록에 날짜 하나를 더한다 (정렬·중복 제거). */
+export function addExcept(list: string | undefined, day: string): string {
+  const set = new Set((list ?? "").split(",").map((d) => d.trim()).filter(Boolean));
+  set.add(day.slice(0, 10));
+  return [...set].sort().join(",");
+}
+
+function stripSeries<E extends SpanEvent>(e: E): E {
+  const { series_starts_at: _a, series_ends_at: _b, ...rest } = e;
+  return rest as E;
+}
+
+/**
+ * 회차를 고친 값 → 시리즈 전체에 적용할 원본. 회차가 원본에서 떨어진 날 수만큼 되돌린다 —
+ * 3번째 회차를 하루 늦추면 원본도 하루 늦춰져 모든 회차가 하루씩 밀린다.
+ */
+export function toSeries<E extends SpanEvent>(occ: E, edited: E): E {
+  const offset = occ.series_starts_at ? daysBetween(occ.series_starts_at, occ.starts_at) : 0;
+  const back = (s: string) => addDayKey(s, -offset) + s.slice(10);
+  return { ...stripSeries(edited), starts_at: back(edited.starts_at), ends_at: back(edited.ends_at) };
+}
+
+/**
+ * "이 일정만" — 원본에는 이 회차의 날짜를 빠진 회차로 더하고, 고친 값은 반복 없는 새 일정으로 떼어 낸다.
+ * 날짜는 회차가 **원래 있던** 날(`occ`)로 센다 — 고친 값의 날짜를 쓰면 옮긴 회차가 원래 자리에 남는다.
+ */
+export function detachOccurrence<E extends SpanEvent>(occ: E, edited: E): { series: E; single: E } {
+  const series = seriesOf(occ);
+  return {
+    series: { ...series, repeat_except: addExcept(series.repeat_except, occ.starts_at) },
+    single: { ...stripSeries(edited), id: "", repeat: "", repeat_until: "", repeat_except: "" },
+  };
 }
 
 export const dayKey = (d: Date) => format(d, "yyyy-MM-dd");

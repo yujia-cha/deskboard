@@ -101,6 +101,14 @@ pub fn calendar_upsert(app: AppHandle, state: State<'_, CalendarState>, event: C
     Ok(saved)
 }
 
+/// 반복 회차 하나만 고친다 — 원본에 빠진 회차를 더하고 그 회차를 반복 없는 일정으로 저장한다.
+#[tauri::command]
+pub fn calendar_detach(app: AppHandle, state: State<'_, CalendarState>, series: CalendarEvent, single: CalendarEvent) -> Result<CalendarEvent, String> {
+    let saved = lock(&state)?.detach(series, single).map_err(|e| e.to_string())?;
+    let _ = app.emit("calendar://changed", ());
+    Ok(saved)
+}
+
 #[tauri::command]
 pub fn calendar_delete(app: AppHandle, state: State<'_, CalendarState>, id: String) -> Result<bool, String> {
     let ok = lock(&state)?.delete(&id).map_err(|e| e.to_string())?;

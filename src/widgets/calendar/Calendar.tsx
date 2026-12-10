@@ -4,10 +4,12 @@ import { addDays, addMonths, format, isSameMonth, startOfMonth, startOfWeek, sub
 import { ko } from "date-fns/locale";
 import { useEvent } from "../../core/ipc";
 import { showToast } from "../../core/toast";
+import { Dialog } from "../../components/Dialog";
 import type { WidgetProps } from "../types";
 import {
   agenda, dayKey, dragEvent, dragRange, eventsOnDay, keyToDate, layoutWeek, moveStart, msUntilMidnight, nudgeEnd,
-  addDayKey, occKey, seriesOf, spanLabel, spanLength, validateEvent, type BarDrag, type SpanEvent,
+  addDayKey, addExcept, detachOccurrence, isOccurrence, occKey, seriesOf, spanLabel, spanLength, toSeries, validateEvent,
+  type BarDrag, type SpanEvent,
 } from "./span";
 import "./Calendar.css";
 
@@ -43,6 +45,15 @@ function previewOf(occ: CalendarEvent, mode: BarDrag, from: string, to: string):
   const { series_starts_at, series_ends_at, ...plain } = occ;
   return { ...dragEvent(plain, mode, from, to), series_starts_at, series_ends_at };
 }
+
+/**
+ * 반복 회차를 고치거나 지울 때 "이 일정만 / 모든 반복" 을 묻는 동안 들고 있는 값.
+ * `occ` 는 목록에 있던 **원래** 회차다(날짜가 빠진 회차의 열쇠다).
+ */
+type ScopeAsk =
+  | { kind: "save"; occ: CalendarEvent; edited: CalendarEvent }
+  | { kind: "delete"; occ: CalendarEvent }
+  | { kind: "drag"; occ: CalendarEvent; edited: CalendarEvent; mode: BarDrag; from: string; cur: string };
 
 /** 다가오는 일정 목록이 보는 기간 (오늘부터). */
 const AGENDA_DAYS = 31;
@@ -84,6 +95,9 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
   const [selected, setSelected] = useState(today);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [editing, setEditing] = useState<CalendarEvent | null>(null);
+  /** 편집기를 열 때의 회차 — 반복 회차면 저장할 때 범위를 묻는다. 새 일정이면 null. */
+  const [origin, setOrigin] = useState<CalendarEvent | null>(null);
+  const [scope, setScope] = useState<ScopeAsk | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [range, setRange] = useState<{ start: string; end: string } | null>(null);
   const drag = useRef<{ anchor: string; cur: string } | null>(null);
@@ -115,22 +129,40 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
   const showList = size.h >= 300;
   const bar = barMode(size, showList);
 
+  const openEvent = (ev: CalendarEvent | null) => { setError(null); setEditing(ev); setOrigin(ev); };
+  const closeEditor = () => { setEditing(null); setOrigin(null); setError(null); };
+
   const save = async () => {
     if (!editing) return;
     const invalid = validateEvent(editing);
     if (invalid) { setError(invalid); return; }
     setError(null);
-    try { await invoke("calendar_upsert", { event: editing }); setEditing(null); }
+    let event = editing;
+    if (origin && isOccurrence(origin)) {
+      // 반복 규칙 자체를 바꿨으면 시리즈 이야기다 — 묻지 않는다
+      const sameRule = (editing.repeat ?? "") === (origin.repeat ?? "") && (editing.repeat_until ?? "") === (origin.repeat_until ?? "");
+      if (sameRule) { setScope({ kind: "save", occ: origin, edited: editing }); return; }
+      event = toSeries(origin, editing);
+    }
+    try { await invoke("calendar_upsert", { event }); closeEditor(); }
     catch (e) { setError(String(e)); }
   };
 
+  /** 지우기 — 반복 회차면 범위를 먼저 묻는다. */
+  const remove = (target: CalendarEvent) => {
+    // 편집기에서 지웠다면 고치던 값이 아니라 연 때의 회차를 본다
+    const occ = origin && editing?.id === target.id ? origin : target;
+    if (isOccurrence(occ)) { setScope({ kind: "delete", occ }); return; }
+    removeAll(occ);
+  };
+
   /** 묻지 않고 지우고 되돌리기를 준다 — 같은 id 로 다시 넣으면 그대로 돌아온다. */
-  const remove = async (target: CalendarEvent) => {
-    // 편집기에서 지웠다면 고치던 값이 아니라 저장돼 있던 값을, 반복 회차면 원본을 되살린다
+  const removeAll = async (target: CalendarEvent) => {
+    // 저장돼 있던 값을, 반복 회차면 원본을 되살린다
     const saved = seriesOf(events.find((x) => x.id === target.id) ?? target);
     try {
       await invoke("calendar_delete", { id: target.id });
-      if (editing?.id === target.id) setEditing(null);
+      if (editing?.id === target.id) closeEditor();
       showToast({
         message: saved.repeat ? `'${saved.title}' 반복 일정을 모두 지웠어요` : `'${saved.title}' 일정을 지웠어요`,
         action: { label: "되돌리기", run: () => { invoke("calendar_upsert", { event: saved }).catch((e) => setError(String(e))); } },
@@ -171,9 +203,14 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
     barDrag.current = { occ, mode, from, cur: from };
   };
 
-  /** 막대를 놓았다 — 제자리면 편집기를 열고, 옮겼으면 저장하고 되돌리기를 준다. */
+  /** 막대를 놓았다 — 제자리면 편집기를 열고, 옮겼으면 저장하고 되돌리기를 준다. 반복 회차면 범위를 묻는다. */
   const finishBarDrag = useCallback(async (b: { occ: CalendarEvent; mode: BarDrag; from: string; cur: string }) => {
-    if (b.from === b.cur) { setError(null); setEditing(seriesOf(b.occ)); return; }
+    if (b.from === b.cur) { setError(null); setEditing(b.occ); setOrigin(b.occ); return; }
+    if (isOccurrence(b.occ)) {
+      // 미리보기는 고를 때까지 그대로 둔다 — 어디로 옮기려는지 보면서 고른다
+      setScope({ kind: "drag", edited: previewOf(b.occ, b.mode, b.from, b.cur), ...b });
+      return;
+    }
     const before = seriesOf(b.occ);
     const next = dragEvent(b.occ, b.mode, b.from, b.cur);
     try {
@@ -200,15 +237,60 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
       setSelected(r.start);
       setError(null);
       setEditing(rangeEvent(r.start, r.end));
+      setOrigin(null);
     };
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
     return () => { window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); };
   }, [finishBarDrag]);
 
-  const openNew = (day: string) => { setError(null); setEditing(emptyEvent(keyToDate(day))); };
+  /** 범위를 골랐다 — `only` = 이 일정만. 모든 반복은 원본 하나를 고치거나 지운다. */
+  const applyScope = async (s: ScopeAsk, only: boolean) => {
+    setScope(null);
+    const before = seriesOf(s.occ);
+    const undo = (run: () => Promise<unknown>) => ({ label: "되돌리기", run: () => { run().catch((e) => setError(String(e))); } });
+    try {
+      if (s.kind === "delete") {
+        if (!only) { await removeAll(s.occ); return; }
+        await invoke("calendar_upsert", { event: { ...before, repeat_except: addExcept(before.repeat_except, s.occ.starts_at) } });
+        if (editing?.id === s.occ.id) closeEditor();
+        showToast({ message: `'${before.title}' 이 날 일정만 지웠어요`, action: undo(() => invoke("calendar_upsert", { event: before })) });
+        return;
+      }
+      if (only) {
+        const { series, single } = detachOccurrence(s.occ, s.edited);
+        const saved = await invoke<CalendarEvent>("calendar_detach", { series, single });
+        showToast({
+          message: `'${before.title}' 이 날 일정만 바꿨어요`,
+          action: undo(async () => { await invoke("calendar_delete", { id: saved.id }); await invoke("calendar_upsert", { event: before }); }),
+        });
+      } else {
+        const next = s.kind === "drag" ? dragEvent(s.occ, s.mode, s.from, s.cur) : toSeries(s.occ, s.edited);
+        await invoke("calendar_upsert", { event: next });
+        if (s.kind === "drag") showToast({ message: `'${before.title}' 반복 일정을 모두 옮겼어요`, action: undo(() => invoke("calendar_upsert", { event: before })) });
+      }
+      if (s.kind === "save") closeEditor();
+    } catch (e) { setError(String(e)); }
+    finally { setPreview(null); }
+  };
+  const cancelScope = () => { setScope(null); setPreview(null); };
+
+  const openNew = (day: string) => openEvent(emptyEvent(keyToDate(day)));
   const listError = error && !editing ? error : null;
-  const editor = editing && <Editor ev={editing} error={error} onChange={setEditing} onSave={save} onCancel={() => { setEditing(null); setError(null); }} onRemove={remove} />;
+  const editor = editing && <Editor ev={editing} error={error} onChange={setEditing} onSave={save} onCancel={closeEditor} onRemove={remove} />;
+  const scopeDialog = scope && (
+    <Dialog
+      title={scope.kind === "delete" ? "반복 일정 지우기" : "반복 일정 바꾸기"}
+      description={`'${scope.occ.title}' 은(는) 반복 일정이에요. ${scope.occ.starts_at.slice(5, 10).replace("-", "/")} 일정만 ${scope.kind === "delete" ? "지울까요" : "바꿀까요"}, 모든 반복에 적용할까요?`}
+      onClose={cancelScope}
+      initialFocus=".primary"
+      actions={<>
+        <button type="button" onClick={cancelScope}>취소</button>
+        <button type="button" className={scope.kind === "delete" ? "danger" : undefined} onClick={() => applyScope(scope, false)}>모든 반복</button>
+        <button type="button" className="primary" onClick={() => applyScope(scope, true)}>이 일정만</button>
+      </>}
+    />
+  );
 
   if (view === "agenda") {
     const items = agenda(events, today, Math.max(1, Math.floor((size.h - 34) / 22)));
@@ -223,7 +305,7 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
         <ul className="cal-agenda-list">
           {items.map(({ ev, when, ongoing }) => (
             <li key={occKey(ev)}>
-              <button className={`cal-agenda-item ${ongoing ? "ongoing" : ""}`} onClick={() => { setError(null); setEditing(seriesOf(ev)); }}>
+              <button className={`cal-agenda-item ${ongoing ? "ongoing" : ""}`} onClick={() => openEvent(ev)}>
                 <i style={{ background: ev.color || COLORS[0] }} />
                 <span className="cal-agenda-when">{when}</span>
                 <span className="cal-agenda-title">{ev.repeat && <span aria-label="반복">↻ </span>}{ev.title}</span>
@@ -232,6 +314,7 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
           ))}
         </ul>
         {editor}
+        {scopeDialog}
       </div>
     );
   }
@@ -323,8 +406,8 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
             const span = spanLabel(e, selected);
             return (
               <div key={occKey(e)} className="cal-ev" role="button" tabIndex={0}
-                onClick={() => { setError(null); setEditing(seriesOf(e)); }}
-                onKeyDown={(k) => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); setError(null); setEditing(seriesOf(e)); } }}>
+                onClick={() => openEvent(e)}
+                onKeyDown={(k) => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); openEvent(e); } }}>
                 <i style={{ background: e.color || COLORS[0] }} />
                 {!span && <span className="cal-ev-time">{e.all_day ? "종일" : e.starts_at.slice(11, 16)}</span>}
                 <span className="cal-ev-title">{e.repeat && <span aria-label="반복">↻ </span>}{e.title}{span && <span className="cal-ev-span"> · {span}</span>}</span>
@@ -336,6 +419,7 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
       )}
 
       {editor}
+      {scopeDialog}
     </div>
   );
 }

@@ -30,6 +30,10 @@ pub struct CalendarEvent {
     /// 시작 몇 분 전에 알릴지. -1 = 알리지 않음. 종일 일정은 그날 오전 9시를 시작으로 본다.
     #[serde(default = "no_remind")]
     pub remind_min: i64,
+    /// 반복에서 **빠진 회차**의 시작일들(`yyyy-MM-dd`, 쉼표로 구분). "이 일정만" 고치거나 지운 회차다 —
+    /// 고친 회차는 반복 없는 일정으로 따로 저장된다(`detach`).
+    #[serde(default)]
+    pub repeat_except: String,
     /// 조회 결과에서만 채운다 — 반복 회차일 때 **원본**의 시작·종료.
     /// 회차를 고치면 시리즈 전체를 고치므로 편집기는 이 값을 연다. 저장할 때는 무시한다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -47,7 +51,7 @@ impl Default for CalendarEvent {
         Self {
             id: String::new(), title: String::new(), starts_at: String::new(), ends_at: String::new(),
             all_day: false, color: String::new(), note: String::new(),
-            repeat: String::new(), repeat_until: String::new(), remind_min: -1,
+            repeat: String::new(), repeat_until: String::new(), remind_min: -1, repeat_except: String::new(),
             series_starts_at: None, series_ends_at: None,
         }
     }
@@ -72,6 +76,9 @@ pub trait CalendarSource: Send {
     fn list(&self, from: &str, to: &str) -> Result<Vec<CalendarEvent>, CalendarError>;
     fn upsert(&mut self, ev: CalendarEvent) -> Result<CalendarEvent, CalendarError>;
     fn delete(&mut self, id: &str) -> Result<bool, CalendarError>;
+    /// 반복 회차 하나를 떼어 낸다 — `series`(빠진 회차를 더한 원본)와 `single`(그 회차의 새 값)을
+    /// **한 트랜잭션으로** 저장한다. 둘 중 하나만 들어가면 회차가 둘로 보이거나 사라진다.
+    fn detach(&mut self, series: CalendarEvent, single: CalendarEvent) -> Result<CalendarEvent, CalendarError>;
 }
 
 pub struct SqliteStore {
@@ -111,6 +118,7 @@ impl SqliteStore {
         add_column_if_missing(&conn, "repeat", "TEXT NOT NULL DEFAULT ''")?;
         add_column_if_missing(&conn, "repeat_until", "TEXT NOT NULL DEFAULT ''")?;
         add_column_if_missing(&conn, "remind_min", "INTEGER NOT NULL DEFAULT -1")?;
+        add_column_if_missing(&conn, "repeat_except", "TEXT NOT NULL DEFAULT ''")?;
         Ok(Self { conn })
     }
 }
@@ -146,19 +154,27 @@ fn validate(ev: &CalendarEvent) -> Result<(), CalendarError> {
             return Err(CalendarError::Invalid("반복 종료일이 시작보다 빠를 수 없어요".into()));
         }
     }
+    for d in except_dates(&ev.repeat_except) {
+        NaiveDate::parse_from_str(d, "%Y-%m-%d")
+            .map_err(|_| CalendarError::Invalid(format!("빠진 회차 날짜 형식이 잘못됐습니다: {d}")))?;
+    }
     if ev.remind_min < -1 || ev.remind_min > MAX_REMIND_MIN {
         return Err(CalendarError::Invalid("알림 시각이 범위를 벗어났습니다".into()));
     }
     Ok(())
 }
 
-const COLS: &str = "id, title, starts_at, ends_at, all_day, color, note, repeat, repeat_until, remind_min";
+fn except_dates(s: &str) -> impl Iterator<Item = &str> {
+    s.split(',').map(str::trim).filter(|d| !d.is_empty())
+}
+
+const COLS: &str = "id, title, starts_at, ends_at, all_day, color, note, repeat, repeat_until, remind_min, repeat_except";
 
 fn row(r: &rusqlite::Row) -> rusqlite::Result<CalendarEvent> {
     Ok(CalendarEvent {
         id: r.get(0)?, title: r.get(1)?, starts_at: r.get(2)?, ends_at: r.get(3)?,
         all_day: r.get::<_, i64>(4)? != 0, color: r.get(5)?, note: r.get(6)?,
-        repeat: r.get(7)?, repeat_until: r.get(8)?, remind_min: r.get(9)?,
+        repeat: r.get(7)?, repeat_until: r.get(8)?, remind_min: r.get(9)?, repeat_except: r.get(10)?,
         series_starts_at: None, series_ends_at: None,
     })
 }
@@ -176,8 +192,10 @@ pub fn expand(ev: &CalendarEvent, from: &str, to: &str) -> Vec<CalendarEvent> {
     };
     let until = day(&ev.repeat_until);
     let span = (end - start).num_days();
+    let skip: Vec<NaiveDate> = except_dates(&ev.repeat_except).filter_map(day).collect();
     occurrence_dates(start, span, rep, until, from_d, to_d)
         .into_iter()
+        .filter(|d| !skip.contains(d))
         .map(|d| {
             let shift = Duration::days((d - start).num_days());
             let moved = |s: &str| format!("{}{}", (day(s).unwrap() + shift).format("%Y-%m-%d"), &s[10..]);
@@ -231,14 +249,14 @@ impl CalendarSource for SqliteStore {
             ev.id = uuid::Uuid::new_v4().to_string();
         }
         self.conn.execute(
-            "INSERT INTO events (id, title, starts_at, ends_at, all_day, color, note, repeat, repeat_until, remind_min)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+            "INSERT INTO events (id, title, starts_at, ends_at, all_day, color, note, repeat, repeat_until, remind_min, repeat_except)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
              ON CONFLICT(id) DO UPDATE SET title=excluded.title, starts_at=excluded.starts_at,
                ends_at=excluded.ends_at, all_day=excluded.all_day, color=excluded.color, note=excluded.note,
                repeat=excluded.repeat, repeat_until=excluded.repeat_until, remind_min=excluded.remind_min,
-               updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')",
+               repeat_except=excluded.repeat_except, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')",
             params![ev.id, ev.title.trim(), ev.starts_at, ev.ends_at, ev.all_day as i64, ev.color, ev.note,
-                    ev.repeat, ev.repeat_until, ev.remind_min],
+                    ev.repeat, ev.repeat_until, ev.remind_min, ev.repeat_except],
         )?;
         ev.title = ev.title.trim().to_string();
         ev.series_starts_at = None;
@@ -253,6 +271,30 @@ impl CalendarSource for SqliteStore {
             .optional()?;
         self.conn.execute("DELETE FROM events WHERE id = ?1", params![id])?;
         Ok(existed.is_some())
+    }
+
+    fn detach(&mut self, series: CalendarEvent, single: CalendarEvent) -> Result<CalendarEvent, CalendarError> {
+        if series.id.is_empty() || series.repeat.is_empty() {
+            return Err(CalendarError::Invalid("반복 일정이 아닙니다".into()));
+        }
+        if !single.repeat.is_empty() {
+            return Err(CalendarError::Invalid("떼어 낸 회차는 반복할 수 없습니다".into()));
+        }
+        // 검사를 먼저 끝낸다 — 트랜잭션 안에서 실패하면 되돌리면 되지만, 대부분의 실패는 여기서 걸린다.
+        validate(&series)?;
+        validate(&single)?;
+        self.conn.execute_batch("BEGIN")?;
+        let res = self.upsert(series).and_then(|_| self.upsert(single));
+        match res {
+            Ok(saved) => {
+                self.conn.execute_batch("COMMIT")?;
+                Ok(saved)
+            }
+            Err(e) => {
+                let _ = self.conn.execute_batch("ROLLBACK");
+                Err(e)
+            }
+        }
     }
 }
 
@@ -283,6 +325,61 @@ mod tests {
         assert!(s.delete(&a.id).unwrap());
         assert!(!s.delete(&a.id).unwrap());
         assert_eq!(s.list("2026-09-01", "2026-10-01").unwrap().len(), 1);
+    }
+
+    fn weekly_meeting(start: &str) -> CalendarEvent {
+        CalendarEvent { repeat: "weekly".into(), ..ev("주간 회의", start) }
+    }
+
+    #[test]
+    fn except_skips_that_occurrence_only() {
+        // Arrange
+        let mut s = SqliteStore::in_memory().unwrap();
+        let mut w = s.upsert(weekly_meeting("2026-12-01T10:00")).unwrap();
+        w.repeat_except = "2026-12-08".into();
+        s.upsert(w).unwrap();
+        // Act
+        let got: Vec<String> = s.list("2026-12-01", "2026-12-23").unwrap().into_iter().map(|e| e.starts_at).collect();
+        // Assert
+        assert_eq!(got, ["2026-12-01T10:00", "2026-12-15T10:00", "2026-12-22T10:00"]);
+    }
+
+    #[test]
+    fn detach_saves_both_or_nothing() {
+        // Arrange
+        let mut s = SqliteStore::in_memory().unwrap();
+        let w = s.upsert(weekly_meeting("2026-12-01T10:00")).unwrap();
+        let series = CalendarEvent { repeat_except: "2026-12-08".into(), ..w.clone() };
+        let single = CalendarEvent { id: String::new(), repeat: String::new(), title: "옮긴 회의".into(),
+            starts_at: "2026-12-09T15:00".into(), ends_at: "2026-12-09T16:00".into(), ..w.clone() };
+        // Act
+        let saved = s.detach(series.clone(), single).unwrap();
+        // Assert
+        assert!(!saved.id.is_empty() && saved.id != w.id);
+        let titles: Vec<(String, String)> = s.list("2026-12-07", "2026-12-14").unwrap().into_iter().map(|e| (e.title, e.starts_at)).collect();
+        assert_eq!(titles, [("옮긴 회의".to_string(), "2026-12-09T15:00".to_string())]);
+
+        // 잘못된 단일 값이면 원본도 바뀌지 않는다
+        let bad = CalendarEvent { id: String::new(), repeat: String::new(), title: " ".into(), ..w.clone() };
+        let series2 = CalendarEvent { repeat_except: "2026-12-08,2026-12-15".into(), ..w.clone() };
+        assert!(s.detach(series2, bad).is_err());
+        assert_eq!(s.list("2026-12-14", "2026-12-16").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn detach_rejects_non_series_and_repeating_single() {
+        let mut s = SqliteStore::in_memory().unwrap();
+        let one = s.upsert(ev("한 번", "2026-12-01T10:00")).unwrap();
+        assert!(s.detach(one.clone(), ev("x", "2026-12-02T10:00")).is_err());
+        let w = s.upsert(weekly_meeting("2026-12-01T10:00")).unwrap();
+        assert!(s.detach(w.clone(), weekly_meeting("2026-12-02T10:00")).is_err());
+    }
+
+    #[test]
+    fn rejects_bad_except_date() {
+        let mut s = SqliteStore::in_memory().unwrap();
+        let bad = CalendarEvent { repeat_except: "2026-12-1x".into(), ..weekly_meeting("2026-12-01T10:00") };
+        assert!(s.upsert(bad).is_err());
     }
 
     #[test]

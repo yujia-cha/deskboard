@@ -11,6 +11,25 @@ import { addDays, differenceInCalendarDays, format } from "date-fns";
 
 export interface SpanEvent {
   id: string; title: string; starts_at: string; ends_at: string; all_day: boolean; color: string; note: string;
+  /** "" | daily | weekly | monthly | yearly — 회차는 백엔드가 펼쳐 준다. */
+  repeat?: string;
+  /** 반복 종료일(그날 시작하는 회차까지). "" = 끝없이 */
+  repeat_until?: string;
+  /** 시작 몇 분 전 알림. -1 = 없음. 종일은 그날 오전 9시 기준 */
+  remind_min?: number;
+  /** 반복 회차일 때만 — 원본의 시작·종료 (편집기는 원본을 연다) */
+  series_starts_at?: string;
+  series_ends_at?: string;
+}
+
+/** 화면에서 회차를 가리키는 열쇠 — 반복 회차는 id 가 같으므로 시작을 붙인다. */
+export const occKey = (e: Pick<SpanEvent, "id" | "starts_at">) => `${e.id}@${e.starts_at}`;
+
+/** 회차 → 저장할 원본. 반복이 아니면 그대로. */
+export function seriesOf<E extends SpanEvent>(e: E): E {
+  if (!e.series_starts_at || !e.series_ends_at) return e;
+  const { series_starts_at, series_ends_at, ...rest } = e;
+  return { ...rest, starts_at: series_starts_at, ends_at: series_ends_at } as E;
 }
 
 export const dayKey = (d: Date) => format(d, "yyyy-MM-dd");
@@ -151,4 +170,67 @@ export function nudgeEnd<E extends SpanEvent>(ev: E, days: number): E {
 export function msUntilMidnight(now: Date): number {
   const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
   return next.getTime() - now.getTime();
+}
+
+/** 막대 끌기 — 몸통은 기간째 옮기고, 끝은 그쪽 날만 옮긴다. */
+export type BarDrag = "move" | "start" | "end";
+
+/**
+ * 막대를 `from` 날에서 잡아 `to` 날에 놓았을 때의 새 일정.
+ * 반복 회차를 끌면 **시리즈 전체**가 같은 날 수만큼 움직인다 (원본 날짜에 같은 차이를 더한다).
+ * 끝을 끌어 반대쪽 끝을 넘으면 하루짜리에서 멈춘다 — 뒤집히지 않는다.
+ * 시각은 그대로 둔다 (날짜만 바꾼다).
+ */
+export function dragEvent<E extends SpanEvent>(occ: E, mode: BarDrag, from: string, to: string): E {
+  const delta = daysBetween(from, to);
+  const base = seriesOf(occ);
+  if (delta === 0) return base;
+  const shift = (s: string, n: number) => addDayKey(s, n) + s.slice(10);
+  if (mode === "move") return { ...base, starts_at: shift(base.starts_at, delta), ends_at: shift(base.ends_at, delta) };
+  const len = spanLength(occ) - 1; // 회차가 차지하는 추가 날 수
+  if (mode === "start") {
+    const d = Math.min(delta, len);
+    let starts_at = shift(base.starts_at, d);
+    // 같은 날이 되면 시각이 거꾸로일 수 있다 — 종료 시각을 시작에 맞춘다
+    const ends_at = base.ends_at < starts_at ? starts_at : base.ends_at;
+    if (!base.all_day && starts_at > ends_at) starts_at = ends_at;
+    return { ...base, starts_at, ends_at };
+  }
+  const d = Math.max(delta, -len);
+  const ends_at = shift(base.ends_at, d);
+  return { ...base, ends_at: ends_at < base.starts_at ? base.starts_at : ends_at };
+}
+
+export interface AgendaItem<E> {
+  ev: E;
+  /** "진행 중 · 2일 남음" / "오늘 14:00" / "12/17 (목)" 등 왼쪽 설명 */
+  when: string;
+  ongoing: boolean;
+}
+
+const WD = ["일", "월", "화", "수", "목", "금", "토"];
+
+/**
+ * 다가오는 일정 목록 — 작은 위젯용.
+ * 이미 시작했지만 안 끝난 여러 날 일정이 맨 위("진행 중 · N일 남음", 오늘 끝나면 "오늘까지"),
+ * 그다음 오늘 이후 시작하는 것을 시작 순으로. 지난 것은 뺀다.
+ */
+export function agenda<E extends SpanEvent>(events: E[], today: string, limit: number): AgendaItem<E>[] {
+  const md = (k: string) => `${Number(k.slice(5, 7))}/${Number(k.slice(8, 10))} (${WD[keyToDate(k).getDay()]})`;
+  const dayWord = (k: string) => (k === today ? "오늘" : k === addDayKey(today, 1) ? "내일" : md(k));
+  const ongoing: AgendaItem<E>[] = [];
+  const upcoming: AgendaItem<E>[] = [];
+  for (const ev of events) {
+    const { start, end } = eventDays(ev);
+    if (end < today) continue;
+    if (start < today) {
+      const left = daysBetween(today, end);
+      ongoing.push({ ev, ongoing: true, when: left === 0 ? "진행 중 · 오늘까지" : `진행 중 · ${left}일 남음` });
+    } else {
+      const time = ev.all_day ? (spanLength(ev) > 1 ? `${spanLength(ev)}일` : "종일") : ev.starts_at.slice(11, 16);
+      upcoming.push({ ev, ongoing: false, when: `${dayWord(start)} ${time}` });
+    }
+  }
+  const byStart = (a: AgendaItem<E>, b: AgendaItem<E>) => a.ev.starts_at.localeCompare(b.ev.starts_at) || a.ev.title.localeCompare(b.ev.title);
+  return [...ongoing.sort(byStart), ...upcoming.sort(byStart)].slice(0, Math.max(0, limit));
 }

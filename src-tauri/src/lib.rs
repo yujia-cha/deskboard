@@ -38,6 +38,8 @@ pub fn run() {
             None,
         ))
         .plugin(tauri_plugin_dialog::init())
+        // 일정 알림 (providers/calendar 의 알림 루프가 Windows 토스트를 띄운다)
+        .plugin(tauri_plugin_notification::init())
         // 업데이트를 설치한 뒤 앱을 다시 띄우는 데 쓴다 (`process:allow-restart`).
         .plugin(tauri_plugin_process::init())
         .setup(|app| {

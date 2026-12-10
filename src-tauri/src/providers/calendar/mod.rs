@@ -1,9 +1,12 @@
 //! 개인 일정표. SQLite 저장소 + 커맨드. 변경 시 `calendar://changed` 이벤트.
 
+mod recur;
+mod remind;
 mod store;
 
 use super::Provider;
 use std::sync::Mutex;
+use std::time::Duration;
 use store::{CalendarEvent, CalendarSource, SqliteStore};
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -26,6 +29,59 @@ impl Provider for CalendarProvider {
             }
         };
         app.manage(CalendarState(Mutex::new(store)));
+        std::thread::Builder::new()
+            .name("calendar-remind".into())
+            .spawn(move || remind_loop(app))
+            .expect("spawn calendar reminder thread");
+    }
+}
+
+/// 알림 확인 주기. 알림은 분 단위라 30초면 늦어도 30초 안에 뜬다.
+const REMIND_TICK: Duration = Duration::from_secs(30);
+
+/// `(지난 확인, 지금]` 에 울릴 회차를 찾아 Windows 알림으로 띄운다 (`remind.rs`).
+///
+/// 조회 범위는 어제~9일 뒤 — 일주일 전 알림(`MAX_REMIND_MIN`)까지 보려면 그만큼 앞을 봐야 한다.
+/// 창이 겹치지 않고 앞으로만 가므로 같은 회차가 두 번 울리지 않는다.
+fn remind_loop(app: AppHandle) {
+    use chrono::Local;
+    let mut last = Local::now().naive_local();
+    loop {
+        std::thread::sleep(REMIND_TICK);
+        let now = Local::now().naive_local();
+        // 시계가 뒤로 갔거나(시간대 변경) 잠자기에서 깨어 크게 건너뛰었으면 그 사이 것은 울리지 않는다.
+        if now < last || now - last > chrono::Duration::minutes(10) {
+            last = now;
+            continue;
+        }
+        let from = (now.date() - chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
+        let to = (now.date() + chrono::Duration::days(9)).format("%Y-%m-%d").to_string();
+        let events = match list_for_reminders(&app, &from, &to) {
+            Ok(v) => v,
+            Err(e) => {
+                log::warn!("calendar reminders: {e}");
+                last = now;
+                continue;
+            }
+        };
+        for d in remind::due(&events, last, now) {
+            log::info!("calendar reminder: {}", d.key);
+            notify(&app, &d.title, &d.body);
+        }
+        last = now;
+    }
+}
+
+fn list_for_reminders(app: &AppHandle, from: &str, to: &str) -> Result<Vec<CalendarEvent>, String> {
+    let state = app.try_state::<CalendarState>().ok_or("store not ready")?;
+    let guard = state.0.lock().map_err(|_| "store poisoned".to_string())?;
+    guard.list(from, to).map_err(|e| e.to_string())
+}
+
+fn notify(app: &AppHandle, title: &str, body: &str) {
+    use tauri_plugin_notification::NotificationExt;
+    if let Err(e) = app.notification().builder().title(title).body(body).show() {
+        log::warn!("calendar reminder notification failed: {e}");
     }
 }
 

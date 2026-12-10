@@ -6,14 +6,23 @@ import { useEvent } from "../../core/ipc";
 import { showToast } from "../../core/toast";
 import type { WidgetProps } from "../types";
 import {
-  dayKey, dragRange, eventsOnDay, keyToDate, layoutWeek, moveStart, msUntilMidnight, nudgeEnd, spanLabel,
-  spanLength, validateEvent, type SpanEvent,
+  agenda, dayKey, dragEvent, dragRange, eventsOnDay, keyToDate, layoutWeek, moveStart, msUntilMidnight, nudgeEnd,
+  addDayKey, occKey, seriesOf, spanLabel, spanLength, validateEvent, type BarDrag, type SpanEvent,
 } from "./span";
 import "./Calendar.css";
 
 export interface CalendarSettings extends Record<string, unknown> {
   weekStartsMonday: boolean;
+  /** auto = 작으면 다가오는 일정 목록, 크면 월간 */
+  view: "auto" | "month" | "agenda";
 }
+
+/**
+ * auto 에서 이보다 작으면 월간 대신 목록을 보여 준다 — 월간 6줄이 읽히지 않는 크기다.
+ * 비교하는 값은 배율을 뺀 크기(`size`)다. 카드를 기본(320×400)보다 줄이면 내용 배율이 0.6 에서
+ * 멈추므로, 220×200 카드의 `size` 는 약 366×333 이 된다 — 그래서 높이 기준이 340 이다.
+ */
+const AGENDA_BELOW = { w: 250, h: 340 };
 
 export type CalendarEvent = SpanEvent;
 
@@ -26,11 +35,20 @@ const BAR_FULL = { h: 13, gap: 2 };
 const BAR_THIN = { h: 3, gap: 2 };
 
 function emptyEvent(day: Date): CalendarEvent {
-  return { id: "", title: "", starts_at: `${dayKey(day)}T09:00`, ends_at: `${dayKey(day)}T10:00`, all_day: false, color: COLORS[0], note: "" };
+  return { id: "", title: "", starts_at: `${dayKey(day)}T09:00`, ends_at: `${dayKey(day)}T10:00`, all_day: false, color: COLORS[0], note: "", repeat: "", repeat_until: "", remind_min: -1 };
 }
 
+/** 끄는 중 보여 줄 회차 — 저장할 값(`dragEvent`, 원본 기준)이 아니라 **이 회차가** 어디로 가는지. */
+function previewOf(occ: CalendarEvent, mode: BarDrag, from: string, to: string): CalendarEvent {
+  const { series_starts_at, series_ends_at, ...plain } = occ;
+  return { ...dragEvent(plain, mode, from, to), series_starts_at, series_ends_at };
+}
+
+/** 다가오는 일정 목록이 보는 기간 (오늘부터). */
+const AGENDA_DAYS = 31;
+
 function rangeEvent(start: string, end: string): CalendarEvent {
-  return { id: "", title: "", starts_at: start, ends_at: end, all_day: true, color: COLORS[0], note: "" };
+  return { id: "", title: "", starts_at: start, ends_at: end, all_day: true, color: COLORS[0], note: "", repeat: "", repeat_until: "", remind_min: -1 };
 }
 
 /** "오늘" — 자정이 지나면 스스로 바뀐다 (위젯은 며칠씩 떠 있다). */
@@ -69,20 +87,31 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
   const [error, setError] = useState<string | null>(null);
   const [range, setRange] = useState<{ start: string; end: string } | null>(null);
   const drag = useRef<{ anchor: string; cur: string } | null>(null);
+  /** 막대를 끄는 중 — 놓기 전까지는 미리보기(`preview`)만 바꾸고 저장하지 않는다. */
+  const barDrag = useRef<{ occ: CalendarEvent; mode: BarDrag; from: string; cur: string } | null>(null);
+  const [preview, setPreview] = useState<{ key: string; ev: CalendarEvent } | null>(null);
 
   const weekStartsOn = settings.weekStartsMonday ? 1 : 0;
   const gridStart = startOfWeek(cursor, { weekStartsOn });
   const weeks = Array.from({ length: 6 }, (_, w) => Array.from({ length: 7 }, (_, d) => addDays(gridStart, w * 7 + d)));
 
+  const view = settings.view === "month" || settings.view === "agenda" ? settings.view
+    : size.w < AGENDA_BELOW.w || size.h < AGENDA_BELOW.h ? "agenda" : "month";
+
   const reload = useCallback(async () => {
-    const from = dayKey(gridStart), to = dayKey(addDays(gridStart, 42));
+    // 목록 보기는 오늘부터 한 달을 본다 — 이미 시작한 여러 날 일정도 겹침 조회로 함께 온다
+    const [from, to] = view === "agenda"
+      ? [today, addDayKey(today, AGENDA_DAYS)]
+      : [dayKey(gridStart), dayKey(addDays(gridStart, 42))];
     try { setEvents(await invoke<CalendarEvent[]>("calendar_list", { from, to })); setError(null); }
     catch (e) { setError(`일정을 불러오지 못했어요: ${e}`); }
-  }, [gridStart.getTime()]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [gridStart.getTime(), view, today]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { reload(); }, [reload]);
   useEvent("calendar://changed", reload);
 
-  const selectedEvents = eventsOnDay(events, selected);
+  // 끄는 동안에는 그 회차만 미리보기로 바꿔 그린다
+  const shown = preview ? events.map((e) => (occKey(e) === preview.key ? preview.ev : e)) : events;
+  const selectedEvents = eventsOnDay(shown, selected);
   const showList = size.h >= 300;
   const bar = barMode(size, showList);
 
@@ -97,13 +126,13 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
 
   /** 묻지 않고 지우고 되돌리기를 준다 — 같은 id 로 다시 넣으면 그대로 돌아온다. */
   const remove = async (target: CalendarEvent) => {
-    // 편집기에서 지웠다면 고치던 값이 아니라 저장돼 있던 값을 되살린다
-    const saved = events.find((x) => x.id === target.id) ?? target;
+    // 편집기에서 지웠다면 고치던 값이 아니라 저장돼 있던 값을, 반복 회차면 원본을 되살린다
+    const saved = seriesOf(events.find((x) => x.id === target.id) ?? target);
     try {
       await invoke("calendar_delete", { id: target.id });
       if (editing?.id === target.id) setEditing(null);
       showToast({
-        message: `'${saved.title}' 일정을 지웠어요`,
+        message: saved.repeat ? `'${saved.title}' 반복 일정을 모두 지웠어요` : `'${saved.title}' 일정을 지웠어요`,
         action: { label: "되돌리기", run: () => { invoke("calendar_upsert", { event: saved }).catch((e) => setError(String(e))); } },
       });
     } catch (e) { setError(String(e)); }
@@ -115,16 +144,53 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
     if (e.button !== 0) return;
     drag.current = { anchor: key, cur: key };
   };
+  /** 포인터 밑 날짜 — 막대가 칸을 덮고 있어도 그 아래 칸을 찾는다. */
+  const dayAt = (x: number, y: number) =>
+    (document.elementsFromPoint(x, y).find((el) => (el as HTMLElement).dataset?.day) as HTMLElement | undefined)?.dataset.day;
   const onGridMove = (e: RPointerEvent) => {
+    const b = barDrag.current;
+    if (b) {
+      const key = dayAt(e.clientX, e.clientY);
+      if (!key || key === b.cur) return;
+      b.cur = key;
+      setPreview({ key: occKey(b.occ), ev: previewOf(b.occ, b.mode, b.from, key) });
+      return;
+    }
     const d = drag.current;
     if (!d) return;
-    const key = (document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-day]") as HTMLElement | null)?.dataset.day;
+    const key = dayAt(e.clientX, e.clientY);
     if (!key || key === d.cur) return;
     d.cur = key;
     setRange(d.anchor === key ? null : dragRange(d.anchor, key));
   };
+  const onBarDown = (e: RPointerEvent, occ: CalendarEvent, mode: BarDrag) => {
+    if (e.button !== 0) return;
+    e.stopPropagation(); // 칸의 기간 고르기가 시작되지 않게
+    const from = dayAt(e.clientX, e.clientY);
+    if (!from) return;
+    barDrag.current = { occ, mode, from, cur: from };
+  };
+
+  /** 막대를 놓았다 — 제자리면 편집기를 열고, 옮겼으면 저장하고 되돌리기를 준다. */
+  const finishBarDrag = useCallback(async (b: { occ: CalendarEvent; mode: BarDrag; from: string; cur: string }) => {
+    if (b.from === b.cur) { setError(null); setEditing(seriesOf(b.occ)); return; }
+    const before = seriesOf(b.occ);
+    const next = dragEvent(b.occ, b.mode, b.from, b.cur);
+    try {
+      await invoke("calendar_upsert", { event: next });
+      showToast({
+        message: b.mode === "move" ? `'${before.title}' 일정을 옮겼어요` : `'${before.title}' 기간을 바꿨어요`,
+        action: { label: "되돌리기", run: () => { invoke("calendar_upsert", { event: before }).catch((e) => setError(String(e))); } },
+      });
+    } catch (e) { setError(String(e)); }
+    finally { setPreview(null); }
+  }, []);
+
   useEffect(() => {
     const up = () => {
+      const b = barDrag.current;
+      barDrag.current = null;
+      if (b) { finishBarDrag(b); if (b.from === b.cur) setPreview(null); return; }
       const d = drag.current;
       drag.current = null;
       if (!d) return;
@@ -138,10 +204,37 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
     return () => { window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); };
-  }, []);
+  }, [finishBarDrag]);
 
   const openNew = (day: string) => { setError(null); setEditing(emptyEvent(keyToDate(day))); };
   const listError = error && !editing ? error : null;
+  const editor = editing && <Editor ev={editing} error={error} onChange={setEditing} onSave={save} onCancel={() => { setEditing(null); setError(null); }} onRemove={remove} />;
+
+  if (view === "agenda") {
+    const items = agenda(events, today, Math.max(1, Math.floor((size.h - 34) / 22)));
+    return (
+      <div className="cal cal-agenda">
+        <div className="cal-list-head">
+          <span>다가오는 일정</span>
+          <button onClick={() => openNew(today)} aria-label="일정 추가">＋</button>
+        </div>
+        {listError && <div className="cal-error" role="alert">{listError} <button onClick={reload}>다시 시도</button></div>}
+        {items.length === 0 && !listError && <div className="dim">앞으로 {AGENDA_DAYS}일 동안 일정이 없어요</div>}
+        <ul className="cal-agenda-list">
+          {items.map(({ ev, when, ongoing }) => (
+            <li key={occKey(ev)}>
+              <button className={`cal-agenda-item ${ongoing ? "ongoing" : ""}`} onClick={() => { setError(null); setEditing(seriesOf(ev)); }}>
+                <i style={{ background: ev.color || COLORS[0] }} />
+                <span className="cal-agenda-when">{when}</span>
+                <span className="cal-agenda-title">{ev.repeat && <span aria-label="반복">↻ </span>}{ev.title}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        {editor}
+      </div>
+    );
+  }
 
   return (
     <div className="cal">
@@ -169,12 +262,12 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
         style={{ ["--lanes" as string]: bar.lanes, ["--bar-h" as string]: `${bar.h}px`, ["--bar-gap" as string]: `${bar.gap}px`, ["--num-h" as string]: `${NUM_H}px` }}>
         {weeks.map((week) => {
           const wk = dayKey(week[0]);
-          const { segments, hidden } = layoutWeek(events, wk, bar.lanes);
+          const { segments, hidden } = layoutWeek(shown, wk, bar.lanes);
           return (
             <div key={wk} className="cal-week">
               {week.map((d, col) => {
                 const key = dayKey(d);
-                const evs = eventsOnDay(events, key);
+                const evs = eventsOnDay(shown, key);
                 const cls = ["cal-day",
                   isSameMonth(d, cursor) ? "" : "other",
                   key === today ? "today" : "",
@@ -194,15 +287,23 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
                   </button>
                 );
               })}
+              {/* 막대: 몸통을 끌면 이동, 양 끝을 끌면 기간 조절, 그냥 누르면 편집. 키보드로는 아래 목록·편집기에서 같은 일을 한다. */}
               <div className="cal-bars" aria-hidden>
                 {segments.map((s) => (
-                  <div key={s.ev.id} className={`cal-bar ${s.fromPrev ? "from-prev" : ""} ${s.toNext ? "to-next" : ""}`}
+                  <div key={occKey(s.ev)}
+                    className={`cal-bar ${s.fromPrev ? "from-prev" : ""} ${s.toNext ? "to-next" : ""} ${preview?.ev === s.ev ? "dragging" : ""}`}
+                    title={bar.thin ? undefined : `${s.ev.title} — 끌어서 옮기기, 끝을 끌어 기간 조절`}
+                    onPointerDown={bar.thin ? undefined : (e) => onBarDown(e, s.ev, "move")}
                     style={{
                       left: `calc(${(s.col / 7) * 100}% + 2px)`, width: `calc(${(s.span / 7) * 100}% - 4px)`,
                       top: `calc(var(--num-h) + ${s.lane} * (var(--bar-h) + var(--bar-gap)))`,
                       background: s.ev.color || COLORS[0],
                     }}>
-                    {!bar.thin && <>{s.fromPrev && "◂ "}{s.ev.title}{s.toNext && " ▸"}</>}
+                    {!bar.thin && <>
+                      {!s.fromPrev && <span className="cal-bar-grip start" onPointerDown={(e) => onBarDown(e, s.ev, "start")} />}
+                      {s.fromPrev && "◂ "}{s.ev.repeat ? "↻ " : ""}{s.ev.title}{s.toNext && " ▸"}
+                      {!s.toNext && <span className="cal-bar-grip end" onPointerDown={(e) => onBarDown(e, s.ev, "end")} />}
+                    </>}
                   </div>
                 ))}
               </div>
@@ -221,12 +322,12 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
           {selectedEvents.map((e) => {
             const span = spanLabel(e, selected);
             return (
-              <div key={e.id} className="cal-ev" role="button" tabIndex={0}
-                onClick={() => { setError(null); setEditing(e); }}
-                onKeyDown={(k) => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); setError(null); setEditing(e); } }}>
+              <div key={occKey(e)} className="cal-ev" role="button" tabIndex={0}
+                onClick={() => { setError(null); setEditing(seriesOf(e)); }}
+                onKeyDown={(k) => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); setError(null); setEditing(seriesOf(e)); } }}>
                 <i style={{ background: e.color || COLORS[0] }} />
                 {!span && <span className="cal-ev-time">{e.all_day ? "종일" : e.starts_at.slice(11, 16)}</span>}
-                <span className="cal-ev-title">{e.title}{span && <span className="cal-ev-span"> · {span}</span>}</span>
+                <span className="cal-ev-title">{e.repeat && <span aria-label="반복">↻ </span>}{e.title}{span && <span className="cal-ev-span"> · {span}</span>}</span>
                 <button title="삭제" aria-label={`${e.title} 삭제`} onClick={(ev) => { ev.stopPropagation(); remove(e); }}>✕</button>
               </div>
             );
@@ -234,7 +335,7 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
         </div>
       )}
 
-      {editing && <Editor ev={editing} error={error} onChange={setEditing} onSave={save} onCancel={() => { setEditing(null); setError(null); }} onRemove={remove} />}
+      {editor}
     </div>
   );
 }
@@ -267,6 +368,27 @@ function Editor({ ev, error, onChange, onSave, onCancel, onRemove }: {
         <button onClick={() => onChange(nudgeEnd(ev, -1))} disabled={days <= 1} aria-label="종료일 하루 앞당기기">−1일</button>
         <button onClick={() => onChange(nudgeEnd(ev, 1))} aria-label="종료일 하루 늦추기">+1일</button>
       </div>
+      <div className="cal-row">
+        <label className="cal-field">반복
+          <select value={ev.repeat ?? ""} onChange={(e) => onChange({ ...ev, repeat: e.target.value, repeat_until: e.target.value ? ev.repeat_until ?? "" : "" })}>
+            {REPEATS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+          </select>
+        </label>
+        <label className="cal-field">알림
+          <select value={String(ev.remind_min ?? -1)} onChange={(e) => onChange({ ...ev, remind_min: Number(e.target.value) })}>
+            {remindOptions(ev).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+          </select>
+        </label>
+      </div>
+      {ev.repeat && (
+        <div className="cal-row cal-repeat-note">
+          <label className="cal-field">끝나는 날
+            <input type="date" aria-label="반복 끝나는 날" value={ev.repeat_until ?? ""} min={ev.starts_at.slice(0, 10)}
+              onChange={(e) => onChange({ ...ev, repeat_until: e.target.value })} />
+          </label>
+          <span className="dim">{ev.id ? "바꾸면 모든 회차에 적용돼요" : "비우면 계속 반복해요"}</span>
+        </div>
+      )}
       <div className="cal-row cal-colors">
         {COLORS.map((c, i) => <button key={c} className={ev.color === c ? "on" : ""} style={{ background: c }} aria-label={`색 ${i + 1}`} aria-pressed={ev.color === c} onClick={() => onChange({ ...ev, color: c })} />)}
       </div>
@@ -280,4 +402,19 @@ function Editor({ ev, error, onChange, onSave, onCancel, onRemove }: {
       </div>
     </div>
   );
+}
+
+const REPEATS: [string, string][] = [["", "안 함"], ["daily", "매일"], ["weekly", "매주"], ["monthly", "매월"], ["yearly", "매년"]];
+
+/**
+ * 알림 고르기 — 종일 일정은 "그날 오전 9시" 기준이라 분 단위 선택지가 뜻이 없다.
+ * 지금 값이 목록에 없으면(종일 ↔ 시간 전환 등) 그 값도 보여 줘 몰래 바뀌지 않게 한다.
+ */
+function remindOptions(ev: CalendarEvent): [string, string][] {
+  const opts: [number, string][] = ev.all_day
+    ? [[-1, "없음"], [0, "당일 오전 9시"], [1440, "하루 전 오전 9시"], [10080, "일주일 전 오전 9시"]]
+    : [[-1, "없음"], [0, "시작할 때"], [10, "10분 전"], [30, "30분 전"], [60, "1시간 전"], [1440, "하루 전"]];
+  const cur = ev.remind_min ?? -1;
+  if (!opts.some(([v]) => v === cur)) opts.push([cur, `${cur}분 전`]);
+  return opts.map(([v, l]) => [String(v), l]);
 }

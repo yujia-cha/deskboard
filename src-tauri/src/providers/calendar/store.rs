@@ -1,5 +1,7 @@
 //! 일정 저장소. `CalendarSource` 트레이트 뒤에 SQLite 구현을 둔다 (추후 Google Calendar 등 추가 가능).
 
+use super::recur::{occurrence_dates, Repeat};
+use chrono::{Duration, NaiveDate};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -19,7 +21,40 @@ pub struct CalendarEvent {
     pub color: String,
     #[serde(default)]
     pub note: String,
+    /// 반복 규칙 — `""`(없음) | `daily` | `weekly` | `monthly` | `yearly` (`recur.rs`).
+    #[serde(default)]
+    pub repeat: String,
+    /// 반복이 끝나는 날(그날 시작하는 회차까지, `yyyy-MM-dd`). 비어 있으면 끝없이.
+    #[serde(default)]
+    pub repeat_until: String,
+    /// 시작 몇 분 전에 알릴지. -1 = 알리지 않음. 종일 일정은 그날 오전 9시를 시작으로 본다.
+    #[serde(default = "no_remind")]
+    pub remind_min: i64,
+    /// 조회 결과에서만 채운다 — 반복 회차일 때 **원본**의 시작·종료.
+    /// 회차를 고치면 시리즈 전체를 고치므로 편집기는 이 값을 연다. 저장할 때는 무시한다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub series_starts_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub series_ends_at: Option<String>,
 }
+
+fn no_remind() -> i64 {
+    -1
+}
+
+impl Default for CalendarEvent {
+    fn default() -> Self {
+        Self {
+            id: String::new(), title: String::new(), starts_at: String::new(), ends_at: String::new(),
+            all_day: false, color: String::new(), note: String::new(),
+            repeat: String::new(), repeat_until: String::new(), remind_min: -1,
+            series_starts_at: None, series_ends_at: None,
+        }
+    }
+}
+
+/// 알림은 일주일 전까지만 받는다 — 그 너머는 오타일 가능성이 크다.
+pub const MAX_REMIND_MIN: i64 = 7 * 24 * 60;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CalendarError {
@@ -73,8 +108,23 @@ impl SqliteStore {
              CREATE INDEX IF NOT EXISTS idx_events_starts ON events(starts_at);
              CREATE INDEX IF NOT EXISTS idx_events_ends ON events(ends_at);",
         )?;
+        add_column_if_missing(&conn, "repeat", "TEXT NOT NULL DEFAULT ''")?;
+        add_column_if_missing(&conn, "repeat_until", "TEXT NOT NULL DEFAULT ''")?;
+        add_column_if_missing(&conn, "remind_min", "INTEGER NOT NULL DEFAULT -1")?;
         Ok(Self { conn })
     }
+}
+
+/// 열을 **더하기만** 한다 — 옛 버전은 이 열들을 모른 채 그대로 열고(SELECT 가 열 이름을 집는다),
+/// 옛 버전이 고친 일정도 이 열들은 건드리지 않는다(UPSERT 가 아는 열만 갱신). 롤백해도 데이터가 남는다.
+fn add_column_if_missing(conn: &Connection, name: &str, decl: &str) -> Result<(), CalendarError> {
+    let exists: bool = conn
+        .prepare("SELECT 1 FROM pragma_table_info('events') WHERE name = ?1")?
+        .exists(params![name])?;
+    if !exists {
+        conn.execute_batch(&format!("ALTER TABLE events ADD COLUMN {name} {decl};"))?;
+    }
+    Ok(())
 }
 
 fn validate(ev: &CalendarEvent) -> Result<(), CalendarError> {
@@ -88,7 +138,58 @@ fn validate(ev: &CalendarEvent) -> Result<(), CalendarError> {
     if end < start {
         return Err(CalendarError::Invalid("종료가 시작보다 빠를 수 없어요".into()));
     }
+    Repeat::parse(&ev.repeat).map_err(CalendarError::Invalid)?;
+    if !ev.repeat_until.is_empty() {
+        let until = NaiveDate::parse_from_str(&ev.repeat_until, "%Y-%m-%d")
+            .map_err(|_| CalendarError::Invalid(format!("반복 종료일 형식이 잘못됐습니다: {}", ev.repeat_until)))?;
+        if until < start.date() {
+            return Err(CalendarError::Invalid("반복 종료일이 시작보다 빠를 수 없어요".into()));
+        }
+    }
+    if ev.remind_min < -1 || ev.remind_min > MAX_REMIND_MIN {
+        return Err(CalendarError::Invalid("알림 시각이 범위를 벗어났습니다".into()));
+    }
     Ok(())
+}
+
+const COLS: &str = "id, title, starts_at, ends_at, all_day, color, note, repeat, repeat_until, remind_min";
+
+fn row(r: &rusqlite::Row) -> rusqlite::Result<CalendarEvent> {
+    Ok(CalendarEvent {
+        id: r.get(0)?, title: r.get(1)?, starts_at: r.get(2)?, ends_at: r.get(3)?,
+        all_day: r.get::<_, i64>(4)? != 0, color: r.get(5)?, note: r.get(6)?,
+        repeat: r.get(7)?, repeat_until: r.get(8)?, remind_min: r.get(9)?,
+        series_starts_at: None, series_ends_at: None,
+    })
+}
+
+fn day(s: &str) -> Option<NaiveDate> {
+    NaiveDate::parse_from_str(s.get(..10)?, "%Y-%m-%d").ok()
+}
+
+/// 반복 일정 하나를 `[from, to)` 와 겹치는 회차들로 펼친다. 날짜만 옮기고 시각은 그대로 둔다.
+pub fn expand(ev: &CalendarEvent, from: &str, to: &str) -> Vec<CalendarEvent> {
+    let (Ok(Some(rep)), Some(start), Some(end), Some(from_d), Some(to_d)) =
+        (Repeat::parse(&ev.repeat), day(&ev.starts_at), day(&ev.ends_at), day(from), day(to))
+    else {
+        return vec![];
+    };
+    let until = day(&ev.repeat_until);
+    let span = (end - start).num_days();
+    occurrence_dates(start, span, rep, until, from_d, to_d)
+        .into_iter()
+        .map(|d| {
+            let shift = Duration::days((d - start).num_days());
+            let moved = |s: &str| format!("{}{}", (day(s).unwrap() + shift).format("%Y-%m-%d"), &s[10..]);
+            CalendarEvent {
+                starts_at: moved(&ev.starts_at),
+                ends_at: moved(&ev.ends_at),
+                series_starts_at: Some(ev.starts_at.clone()),
+                series_ends_at: Some(ev.ends_at.clone()),
+                ..ev.clone()
+            }
+        })
+        .collect()
 }
 
 /// 저장 형식 검사 — 종일은 `2026-12-11`, 아니면 `2026-12-11T09:00`(초는 있어도 됨).
@@ -106,17 +207,22 @@ fn parse_when(s: &str, all_day: bool) -> Result<chrono::NaiveDateTime, CalendarE
 
 impl CalendarSource for SqliteStore {
     fn list(&self, from: &str, to: &str) -> Result<Vec<CalendarEvent>, CalendarError> {
-        let mut st = self.conn.prepare(
-            "SELECT id, title, starts_at, ends_at, all_day, color, note FROM events
-             WHERE starts_at < ?2 AND ends_at >= ?1 ORDER BY all_day DESC, starts_at",
-        )?;
-        let rows = st.query_map(params![from, to], |r| {
-            Ok(CalendarEvent {
-                id: r.get(0)?, title: r.get(1)?, starts_at: r.get(2)?, ends_at: r.get(3)?,
-                all_day: r.get::<_, i64>(4)? != 0, color: r.get(5)?, note: r.get(6)?,
-            })
-        })?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        // 반복 없는 일정은 겹침 조회 그대로, 반복 일정은 시작이 화면 끝보다 앞인 것을 모두 가져와 펼친다.
+        let mut st = self.conn.prepare(&format!(
+            "SELECT {COLS} FROM events
+             WHERE starts_at < ?2 AND (repeat != '' OR ends_at >= ?1)"
+        ))?;
+        let rows = st.query_map(params![from, to], row)?.collect::<Result<Vec<_>, _>>()?;
+        let mut out = Vec::with_capacity(rows.len());
+        for ev in rows {
+            if ev.repeat.is_empty() {
+                out.push(ev);
+            } else {
+                out.extend(expand(&ev, from, to));
+            }
+        }
+        out.sort_by(|a, b| b.all_day.cmp(&a.all_day).then_with(|| a.starts_at.cmp(&b.starts_at)));
+        Ok(out)
     }
 
     fn upsert(&mut self, mut ev: CalendarEvent) -> Result<CalendarEvent, CalendarError> {
@@ -125,14 +231,18 @@ impl CalendarSource for SqliteStore {
             ev.id = uuid::Uuid::new_v4().to_string();
         }
         self.conn.execute(
-            "INSERT INTO events (id, title, starts_at, ends_at, all_day, color, note)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            "INSERT INTO events (id, title, starts_at, ends_at, all_day, color, note, repeat, repeat_until, remind_min)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
              ON CONFLICT(id) DO UPDATE SET title=excluded.title, starts_at=excluded.starts_at,
                ends_at=excluded.ends_at, all_day=excluded.all_day, color=excluded.color, note=excluded.note,
+               repeat=excluded.repeat, repeat_until=excluded.repeat_until, remind_min=excluded.remind_min,
                updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')",
-            params![ev.id, ev.title.trim(), ev.starts_at, ev.ends_at, ev.all_day as i64, ev.color, ev.note],
+            params![ev.id, ev.title.trim(), ev.starts_at, ev.ends_at, ev.all_day as i64, ev.color, ev.note,
+                    ev.repeat, ev.repeat_until, ev.remind_min],
         )?;
         ev.title = ev.title.trim().to_string();
+        ev.series_starts_at = None;
+        ev.series_ends_at = None;
         Ok(ev)
     }
 
@@ -151,7 +261,7 @@ mod tests {
     use super::*;
 
     fn ev(title: &str, start: &str) -> CalendarEvent {
-        CalendarEvent { id: String::new(), title: title.into(), starts_at: start.into(), ends_at: start.into(), all_day: false, color: "".into(), note: "".into() }
+        CalendarEvent { title: title.into(), starts_at: start.into(), ends_at: start.into(), ..Default::default() }
     }
 
     #[test]
@@ -185,7 +295,7 @@ mod tests {
     }
 
     fn span(title: &str, start: &str, end: &str) -> CalendarEvent {
-        CalendarEvent { id: String::new(), title: title.into(), starts_at: start.into(), ends_at: end.into(), all_day: true, color: "".into(), note: "".into() }
+        CalendarEvent { title: title.into(), starts_at: start.into(), ends_at: end.into(), all_day: true, ..Default::default() }
     }
 
     fn titles(v: Vec<CalendarEvent>) -> Vec<String> {
@@ -251,5 +361,76 @@ mod tests {
         let back = s.upsert(saved.clone()).unwrap();
         assert_eq!(back.id, saved.id);
         assert_eq!(s.list("2026-12-14", "2026-12-15").unwrap(), vec![saved]);
+    }
+
+    fn weekly(title: &str, start: &str, end: &str) -> CalendarEvent {
+        CalendarEvent { repeat: "weekly".into(), ..span(title, start, end) }
+    }
+
+    #[test]
+    fn recurring_events_are_expanded_into_the_range() {
+        // Arrange: 11월에 시작한 매주 금~일
+        let mut s = SqliteStore::in_memory().unwrap();
+        let saved = s.upsert(weekly("주말", "2026-11-27", "2026-11-29")).unwrap();
+        // Act
+        let got = s.list("2026-12-01", "2026-12-15").unwrap();
+        // Assert: 12/4~6, 12/11~13 두 회차, 원본 날짜를 함께 싣는다
+        let dates: Vec<_> = got.iter().map(|e| (e.starts_at.as_str(), e.ends_at.as_str())).collect();
+        assert_eq!(dates, [("2026-12-04", "2026-12-06"), ("2026-12-11", "2026-12-13")]);
+        assert!(got.iter().all(|e| e.id == saved.id && e.series_starts_at.as_deref() == Some("2026-11-27")));
+    }
+
+    #[test]
+    fn recurring_timed_event_keeps_its_time_of_day() {
+        let mut s = SqliteStore::in_memory().unwrap();
+        let mut e = ev("스탠드업", "2026-12-01T09:30");
+        e.ends_at = "2026-12-01T09:45".into();
+        e.repeat = "daily".into();
+        e.repeat_until = "2026-12-03".into();
+        s.upsert(e).unwrap();
+        let got: Vec<_> = s.list("2026-12-01", "2026-12-10").unwrap().into_iter().map(|e| e.starts_at).collect();
+        assert_eq!(got, ["2026-12-01T09:30", "2026-12-02T09:30", "2026-12-03T09:30"]);
+    }
+
+    #[test]
+    fn rejects_bad_repeat_and_reminder_values() {
+        let mut s = SqliteStore::in_memory().unwrap();
+        assert!(s.upsert(CalendarEvent { repeat: "hourly".into(), ..span("x", "2026-12-01", "2026-12-01") }).is_err());
+        assert!(s.upsert(CalendarEvent { repeat_until: "2026-11-30".into(), ..weekly("x", "2026-12-01", "2026-12-01") }).is_err());
+        assert!(s.upsert(CalendarEvent { remind_min: -2, ..span("x", "2026-12-01", "2026-12-01") }).is_err());
+        assert!(s.upsert(CalendarEvent { remind_min: MAX_REMIND_MIN + 1, ..span("x", "2026-12-01", "2026-12-01") }).is_err());
+        assert!(s.upsert(CalendarEvent { remind_min: MAX_REMIND_MIN, ..span("x", "2026-12-01", "2026-12-01") }).is_ok());
+    }
+
+    #[test]
+    fn opens_a_database_made_by_an_older_version() {
+        // Arrange: 반복·알림 열이 없던 옛 스키마
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("calendar.sqlite");
+        {
+            let c = Connection::open(&path).unwrap();
+            c.execute_batch("CREATE TABLE events (id TEXT PRIMARY KEY, title TEXT NOT NULL, starts_at TEXT NOT NULL,
+                ends_at TEXT NOT NULL, all_day INTEGER NOT NULL DEFAULT 0, color TEXT NOT NULL DEFAULT '',
+                note TEXT NOT NULL DEFAULT '', created_at TEXT, updated_at TEXT);
+                INSERT INTO events (id, title, starts_at, ends_at, all_day) VALUES ('a', '옛 일정', '2026-12-01', '2026-12-01', 1);").unwrap();
+        }
+        // Act
+        let s = SqliteStore::open(&path).unwrap();
+        let got = s.list("2026-12-01", "2026-12-02").unwrap();
+        // Assert: 열이 더해지고 값은 기본값
+        assert_eq!(got.len(), 1);
+        assert_eq!((got[0].repeat.as_str(), got[0].remind_min), ("", -1));
+        // 두 번 열어도 열을 다시 더하려 하지 않는다
+        drop(s);
+        assert!(SqliteStore::open(&path).is_ok());
+    }
+
+    #[test]
+    fn saving_ignores_occurrence_only_fields() {
+        let mut s = SqliteStore::in_memory().unwrap();
+        let saved = s
+            .upsert(CalendarEvent { series_starts_at: Some("x".into()), ..span("a", "2026-12-01", "2026-12-01") })
+            .unwrap();
+        assert_eq!(saved.series_starts_at, None);
     }
 }

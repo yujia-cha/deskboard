@@ -3,20 +3,35 @@
 .cal-nav button { background: transparent; border: 0; color: var(--text-dim); padding: 2px 8px; border-radius: 6px; font-size: var(--fs-title); }
 .cal-nav button:hover { background: var(--fill-hover); color: var(--text); }
 .cal-nav .cal-month { font-weight: var(--fw-title); color: var(--text); font-size: var(--fs-sub); }
-.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; flex: 0 0 auto; }
+.cal-dows { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
 .cal-dow { text-align: center; color: var(--text-dim); font-size: var(--fs-micro); padding-bottom: 2px; }
+/* 주 단위 줄. 날짜 칸(버튼) 위에 막대 층을 겹친다 — 막대는 눌리지 않고 칸이 받는다 */
+.cal-weeks { display: flex; flex-direction: column; gap: 2px; flex: 0 0 auto; user-select: none; touch-action: none; }
+.cal-week { position: relative; display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
 .cal-day {
-  background: transparent; border: 0; border-radius: 8px; padding: 2px 0 1px; min-height: 26px;
-  display: flex; flex-direction: column; align-items: center; gap: 1px; color: var(--text); line-height: 1.2;
+  position: relative; background: transparent; border: 0; border-radius: 8px; padding: 1px 0 0;
+  min-height: calc(var(--num-h) + var(--lanes) * (var(--bar-h) + var(--bar-gap)) + 2px);
+  display: flex; flex-direction: column; align-items: center; color: var(--text); line-height: 1.2;
 }
 .cal-day:hover { background: var(--fill); }
 .cal-day.other { color: var(--text-dim); opacity: .5; }
 .cal-day.today .cal-num { color: var(--accent); font-weight: var(--fw-bold); }
 .cal-day.selected { background: var(--fill-hover); }
+.cal-day.in-range { background: var(--fill-active); box-shadow: inset 0 0 0 1px var(--accent); }
 .sun { color: var(--danger); } .sat { color: var(--accent); }
 .cal-day.sun .cal-num { color: var(--danger); } .cal-day.sat .cal-num { color: var(--accent); }
-.cal-dots { display: flex; gap: 2px; height: 4px; }
-.cal-dots i { width: 4px; height: 4px; border-radius: 2px; display: block; }
+.cal-weeks:not(.thin) .cal-day { align-items: flex-start; padding-left: 5px; }
+.cal-more { position: absolute; top: 1px; right: 4px; font-size: var(--fs-micro); color: var(--text-dim); line-height: 1.2; }
+.cal-bars { position: absolute; inset: 0; pointer-events: none; }
+.cal-bar {
+  position: absolute; height: var(--bar-h); border-radius: 4px; color: var(--on-light);
+  font-size: var(--fs-micro); line-height: var(--bar-h); padding: 0 4px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* 다른 주에서 이어지는 쪽은 모서리를 펴서 "잘렸다"는 것이 보이게 */
+.cal-bar.from-prev { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.cal-bar.to-next { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.cal-weeks.thin .cal-bar { padding: 0; border-radius: 2px; }
 .cal-list { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 3px; border-top: 1px solid var(--border); padding-top: 6px; }
 .cal-list-head { display: flex; justify-content: space-between; align-items: center; color: var(--text-dim); }
 .cal-list-head button { background: var(--fill); border: 0; color: var(--text); border-radius: 999px; padding: 2px 8px; font-size: var(--fs-meta); }
@@ -25,16 +40,18 @@
 .cal-ev i { width: 6px; height: 6px; border-radius: 3px; flex: 0 0 auto; }
 .cal-ev-time { color: var(--text-dim); font-variant-numeric: tabular-nums; flex: 0 0 auto; }
 .cal-ev-title { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-ev-span { color: var(--text-dim); font-size: var(--fs-meta); }
 .cal-ev button { background: transparent; border: 0; color: var(--text-dim); padding: 0 4px; opacity: 0; }
-.cal-ev:hover button { opacity: 1; }
+.cal-ev:hover button, .cal-ev:focus-within button { opacity: 1; }
 .cal-editor {
-  position: absolute; inset: 0; background: var(--surface-strong); border-radius: 10px; padding: 10px;
+  position: absolute; inset: 0; background: var(--surface-modal, var(--surface-strong)); border-radius: 10px; padding: 10px;
   display: flex; flex-direction: column; gap: 6px; z-index: 5; overflow: auto;
 }
 .cal-editor input[type=text], .cal-editor input:not([type]), .cal-editor input[type=date], .cal-editor input[type=datetime-local], .cal-editor textarea {
   background: var(--fill); border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px; width: 100%;
 }
 .cal-editor textarea { resize: none; }
+.cal-editor .cal-row input[type=date], .cal-editor .cal-row input[type=datetime-local] { flex: 1 1 0; min-width: 0; }
 .cal-row { display: flex; align-items: center; gap: 6px; }
 .cal-colors button { width: 18px; height: 18px; border-radius: 9px; border: 2px solid transparent; }
 .cal-colors button.on { border-color: var(--text); }
@@ -42,3 +59,8 @@
 .cal-actions .primary { background: var(--accent); color: var(--text); }
 .cal-actions .danger { color: var(--danger); }
 .cal-error { color: var(--danger); font-size: var(--fs-meta); }
+.cal-error button { background: var(--fill); border: 0; color: var(--text); border-radius: 6px; padding: 1px 6px; font-size: var(--fs-meta); }
+.cal-span { color: var(--text-dim); font-size: var(--fs-meta); }
+.cal-span button { background: var(--fill); border: 0; color: var(--accent); border-radius: 6px; padding: 1px 6px; font-size: var(--fs-meta); }
+.cal-span button:disabled, .cal-actions button:disabled { opacity: .45; }
+.cal-editor input[aria-invalid=true] { border-color: var(--danger); }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultInstances, findFreeSlot, migrate, overlaps, removeInstance, resolvePalette, restoreInstance } from "./settings";
+import { DEFAULT_MARGIN, defaultInstances, findFreeSlot, migrate, onboardedFrom, overlaps, removeInstance, resolvePalette, restoreInstance } from "./settings";
 
 describe("layout", () => {
   it("default widgets do not overlap", () => {
@@ -7,6 +7,47 @@ describe("layout", () => {
     for (let i = 0; i < list.length; i++)
       for (let j = i + 1; j < list.length; j++)
         expect(overlaps(list[i], list[j]), `${list[i].widgetId} vs ${list[j].widgetId}`).toBe(false);
+  });
+
+  it("기본 배치는 로그인 없이 동작하는 위젯 + 톱니", () => {
+    // Act
+    const ids = defaultInstances({ w: 1920, h: 1040 }).map((i) => i.widgetId).sort();
+    // Assert
+    expect(ids).toEqual(["calendar", "clock", "notes", "settings", "sysmon", "weather"]);
+  });
+
+  it.each([
+    { w: 1366, h: 728 },
+    { w: 1920, h: 1040 },
+    { w: 3840, h: 2100 },
+  ])("기본 배치가 $w×$h 작업영역 안에 겹치지 않고 들어간다", (bounds) => {
+    // Act
+    const list = defaultInstances(bounds);
+    // Assert
+    for (const i of list) {
+      expect(i.x, i.widgetId).toBeGreaterThanOrEqual(0);
+      expect(i.y, i.widgetId).toBeGreaterThanOrEqual(0);
+      expect(i.x + i.w, i.widgetId).toBeLessThanOrEqual(bounds.w);
+      expect(i.y + i.h, i.widgetId).toBeLessThanOrEqual(bounds.h);
+    }
+    for (let a = 0; a < list.length; a++)
+      for (let b = a + 1; b < list.length; b++) expect(overlaps(list[a], list[b])).toBe(false);
+  });
+
+  it("톱니는 오른쪽 위 모서리에 붙는다", () => {
+    // Act
+    const gear = defaultInstances({ w: 1920, h: 1040 }).find((i) => i.widgetId === "settings")!;
+    // Assert
+    expect(gear.x + gear.w).toBe(1920 - DEFAULT_MARGIN);
+    expect(gear.y).toBe(DEFAULT_MARGIN);
+  });
+
+  it("아주 좁은 화면에서도 톱니가 다른 위젯 위에 놓이지 않는다", () => {
+    // Act — 위젯 열보다 좁은 폭: 톱니는 화면 밖으로 밀리더라도(창 크기 맞춤이 접는다) 겹치지 않아야 한다
+    const list = defaultInstances({ w: 800, h: 600 });
+    const gear = list.find((i) => i.widgetId === "settings")!;
+    // Assert
+    expect(list.filter((i) => i !== gear).some((i) => overlaps(i, gear))).toBe(false);
   });
 
   it("findFreeSlot avoids existing widgets", () => {
@@ -113,5 +154,24 @@ describe("removeInstance / restoreInstance (지우기 되돌리기)", () => {
   it("does not duplicate when restored twice", () => {
     const once = restoreInstance([mk("a")], mk("b"), 1);
     expect(restoreInstance(once, mk("b"), 1)).toBe(once);
+  });
+});
+
+describe("onboardedFrom (첫 실행 안내)", () => {
+  it("저장값이 없으면(새 설치) 안내를 보여 준다", () => {
+    expect(onboardedFrom(undefined)).toBe(false);
+    expect(onboardedFrom(null)).toBe(false);
+  });
+
+  it("키가 없는 옛 저장값은 이미 쓰던 사람 — 안내하지 않는다", () => {
+    expect(onboardedFrom({})).toBe(true);
+  });
+
+  it("닫기 전에 껐다 켜면 다시 보여 준다", () => {
+    expect(onboardedFrom({ onboarded: false })).toBe(false);
+  });
+
+  it("닫은 뒤에는 다시 뜨지 않는다", () => {
+    expect(onboardedFrom({ onboarded: true })).toBe(true);
   });
 });

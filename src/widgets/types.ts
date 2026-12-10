@@ -39,6 +39,8 @@ export interface WidgetDefinition<S extends WidgetSettings = WidgetSettings> {
   /** 고유 id. 인스턴스 설정 키와 이벤트 접두사로도 쓰인다. */
   id: string;
   title: string;
+  /** 설정의 "위젯" 탭에서 제목 아래 한 줄로 보여 준다. 로그인·키가 필요하면 여기에 적는다. */
+  description?: string;
   icon?: string;
   component: ComponentType<WidgetProps<S>>;
   defaultSize: { w: number; h: number };

@@ -6,6 +6,7 @@ import { NotesRemoveFlow } from "./NotesRemoveFlow";
 export const notesWidget: WidgetDefinition<NotesSettings> = {
   id: "notes",
   title: "메모 · 할 일",
+  description: "메모와 할 일 목록 — 여러 개를 용도별로",
   icon: "📝",
   component: Notes,
   defaultSize: { w: 280, h: 240 },

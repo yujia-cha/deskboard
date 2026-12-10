@@ -6,6 +6,7 @@ import { FolderRemoveFlow } from "./FolderRemoveFlow";
 export const folderWidget: WidgetDefinition<FolderSettings> = {
   id: "folder",
   title: "폴더",
+  description: "바로가기 폴더 — 파일을 끌어다 놓아 모아 둡니다",
   icon: "📁",
   component: Folder,
   defaultSize: { w: 88, h: 104 },

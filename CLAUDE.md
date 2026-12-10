@@ -11,7 +11,7 @@ Windows 바탕화면에 상주하는 개인 위젯 대시보드 (Tauri 2 + React
 | `claude-usage` | `providers/claude_usage` | **구독 한도 %** (5시간 / 주간 전체모델): 위젯 내 OAuth 로그인(`auth.rs`, Claude Code 와 같은 PKCE 흐름·클라이언트 id, 코드 붙여넣기) → 토큰은 `%APPDATA%/com.user.deskboard/claude.json` → `api.anthropic.com/api/oauth/usage` 120초 폴링(429 시 5분 백오프) + 트랜스크립트 변경 시 즉시. Claude Code 의 credentials 파일은 건드리지 않음. 로컬 비용 추정(`*.jsonl` 파싱, `resources/pricing.json`)은 옵션 |
 | `calendar` | `providers/calendar` | SQLite (`%APPDATA%/com.user.deskboard/calendar.sqlite`) |
 | `spotify` | `providers/spotify` | PKCE 로그인, Web API 5초 폴링(위젯 표시 중에만). 위젯이 막 떴을 때·곡이 끝났을 때(`spotify_poll`)는 주기를 기다리지 않는다 — 진행 시간은 백엔드의 `fetched_at` 을 기준으로 **프론트의 `Progress` 안에서만** 1초마다 보간한다 |
-| `settings` | 없음 | 톱니바퀴 아이콘만 있는 정사각형(56×56). 클릭 = 편집 모드(잠금) 토글. 설정 패널 자체는 편집 모드의 편집 바 "⚙ 설정" 버튼이나 위젯 오버레이 ⚙ 로 연다 → `singleton` (항상 1개, 제거 불가, 로드 시 없으면 자동 추가·정사각형이 아니면 기본 크기로 보정) |
+| `settings` | 없음 | 톱니바퀴 아이콘만 있는 정사각형(56×56). **클릭 = 설정 열기.** 편집 모드는 설정 "일반" 탭·편집 바 🔒·트레이에서 켜고 끈다(예전엔 톱니가 편집 토글이라 처음 쓰는 사람이 고장으로 여겼다) → `singleton` (항상 1개, 제거 불가, 로드 시 없으면 자동 추가·정사각형이 아니면 기본 크기로 보정) |
 | `wallpaper` | `providers/wallpaper` | 위젯 아님 — 배경화면을 읽어 블러한 스냅샷을 `wallpaper://update` 로 푸시 (카드 뒤 '진짜 반투명' 재료) |
 | `weather` | `providers/weather` | [Open-Meteo](https://open-meteo.com) — **키·가입 불필요**. 위젯이 떠 있을 때만 15분 폴링, 도시 검색은 `weather_search`(지오코딩, 역시 키 불필요) |
 | `notes` | `providers/notes` | 메모·할 일. SQLite (`notes.sqlite`). 목록은 **위젯 인스턴스마다 독립** — 여러 개 띄워 용도별로 나눠 쓴다. 순서는 손잡이(⠿)를 끌어 바꾼다 — 계산은 `notes/reorder.ts`("어느 항목 **앞**에 둘지"로 말해 완료 항목을 숨겨 둔 목록에서도 숨은 것들이 제자리를 지킨다), 저장은 손을 뗄 때 `notes_reorder` 한 번 |
@@ -20,12 +20,19 @@ Windows 바탕화면에 상주하는 개인 위젯 대시보드 (Tauri 2 + React
 | `folder` | `providers/folders` | 디스코드식 바로가기 폴더. 인스턴스당 실제 디렉터리 1개. **`settings.source` 가 두 가지를 가른다** — `managed`(전용 폴더를 `%APPDATA%/com.user.deskboard/folders/<instanceId>` 에 만들어 쓴다. `dir` 은 쓰지 않고 저장도 하지 않는다)와 `link`(사용자가 고른 기존 폴더. **없으면 만들지 않고** 위젯이 이유를 보여준다). 드롭 시 이동/복사, `IShellItemImageFactory` 로 아이콘 추출, `notify` 로 변경 감지 |
 
 새 위젯: [docs/ADDING_A_WIDGET.md](docs/ADDING_A_WIDGET.md) — 폴더 하나 + `registry.ts` 한 줄 (+ Provider).
+`description`(한 줄)을 적으면 설정 "위젯" 탭의 추가 목록에 나온다 — 로그인·키가 필요하면 거기에 적는다.
+
+### 첫 실행
+- 기본 배치(`settings.ts::defaultInstances`)는 **로그인·키 없이 바로 값이 나오는 위젯만**: 시계·날씨·메모 | 캘린더 | 시스템 + 오른쪽 위 톱니.
+  새 설치와 "기본 배치로 초기화" 에만 쓰고 기존 배치는 건드리지 않는다. 1366×728 에서도 겹치지 않음을 테스트로 지킨다.
+- 안내 카드(`components/Onboarding`)는 `settings.json` 의 `onboarded` 가 거짓일 때만 뜬다. **키가 없는 옛 저장값은 참으로 본다**
+  (`onboardedFrom`) — 업데이트한 기존 사용자에게 뜨지 않게. 설정 → 일반 → "시작 안내 다시 보기" 로 다시 부른다.
 
 ## 구조
 ```
 src/                      React 프론트
 ├─ core/    theme.css(토큰) · settings.ts(zustand + plugin-store 영속) · ipc.ts(이벤트/커맨드 훅)
-├─ components/  WidgetFrame(카드·이동·크기조절) · Canvas · SettingsPanel(스키마 자동 폼) · Gauge · Sparkline
+├─ components/  WidgetFrame(카드·이동·크기조절) · Canvas · SettingsPanel(Dialog + 탭: 모양/위젯/일반/정보·업데이트, 위젯별은 스키마 자동 폼) · Tabs · Onboarding · Gauge · Sparkline
 └─ widgets/  registry.ts · types.ts · <id>/
 src-tauri/src/
 ├─ lib.rs        플러그인·프로바이더·커맨드 등록

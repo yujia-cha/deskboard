@@ -1,0 +1,21 @@
+/* 톱니(오른쪽 위, 56px) 바로 아래 — 톱니를 가리키는 문장과 가까이 둔다.
+   폭 300 은 1366px 화면에서 기본 배치의 세 번째 열(시스템)과 겹치지 않는 값이다. */
+.onboarding {
+  position: fixed; top: 96px; right: 24px; z-index: 50; width: min(300px, calc(100vw - 48px));
+  background: var(--surface-modal); color: var(--text);
+  border: 1px solid var(--accent); border-radius: var(--radius); box-shadow: var(--shadow-pop);
+  padding: 16px 18px; display: flex; flex-direction: column; gap: 10px;
+  animation: onboarding-in var(--dur) var(--ease);
+}
+@keyframes onboarding-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.onboarding h3 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-title); }
+.onboarding ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-sub); line-height: 1.5; }
+.onboarding b { font-weight: var(--fw-bold); }
+.onboarding-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.onboarding-actions button {
+  background: var(--fill); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; min-height: 32px;
+  white-space: nowrap;
+}
+.onboarding-actions button:hover { background: var(--fill-hover); }
+.onboarding-actions .primary { background: var(--accent); color: var(--on-light); border-color: transparent; font-weight: var(--fw-bold); }
+.onboarding-actions .primary:hover { background: var(--accent); filter: brightness(1.08); }

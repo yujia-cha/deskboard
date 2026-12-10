@@ -4,6 +4,7 @@ import { Github, type GithubSettings } from "./Github";
 export const githubWidget: WidgetDefinition<GithubSettings> = {
   id: "github",
   title: "GitHub",
+  description: "기여도 잔디·리뷰 요청·알림·CI (토큰 필요)",
   icon: "🐙",
   component: Github,
   defaultSize: { w: 320, h: 260 },

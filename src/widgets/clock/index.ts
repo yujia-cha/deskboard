@@ -4,6 +4,7 @@ import { Clock, type ClockSettings } from "./Clock";
 export const clockWidget: WidgetDefinition<ClockSettings> = {
   id: "clock",
   title: "시계",
+  description: "시계 — 8가지 스타일",
   icon: "🕒",
   component: Clock,
   defaultSize: { w: 300, h: 140 },

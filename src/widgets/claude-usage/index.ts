@@ -4,6 +4,7 @@ import { ClaudeUsage, type ClaudeUsageSettings } from "./ClaudeUsage";
 export const claudeUsageWidget: WidgetDefinition<ClaudeUsageSettings> = {
   id: "claude-usage",
   title: "Claude 한도",
+  description: "Claude 구독의 5시간·주간 사용 한도 (로그인 필요)",
   icon: "✨",
   component: ClaudeUsage,
   defaultSize: { w: 340, h: 170 },

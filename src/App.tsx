@@ -11,6 +11,7 @@ import { Canvas } from "./components/Canvas";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { UpdateDot } from "./components/UpdateDot";
 import { Toasts } from "./components/Toasts";
+import { Onboarding } from "./components/Onboarding";
 import { WidgetFlowHost } from "./components/WidgetFlowHost";
 import "./core/theme.css";
 import "./App.css";
@@ -117,6 +118,7 @@ export default function App() {
           <button onClick={() => setLocked(true)}>🔒 잠금</button>
         </div>
       )}
+      <Onboarding />
       <SettingsPanel />
       <WidgetFlowHost />
       <Toasts />

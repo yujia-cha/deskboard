@@ -1,8 +1,12 @@
+import { createPortal } from "react-dom";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useEvent } from "../../core/ipc";
+import { useSettings } from "../../core/settings";
 import type { WidgetProps } from "../types";
 import { dropTarget, moveBefore } from "./reorder";
+import { ArchivePicker } from "./ArchivePicker";
+import type { Archive } from "./archive";
 import "./Notes.css";
 
 export interface NotesSettings extends Record<string, unknown> {
@@ -20,6 +24,9 @@ export interface Note {
 }
 
 export function Notes({ instanceId, settings, size }: WidgetProps<NotesSettings>) {
+  const updateWidgetSettings = useSettings((s) => s.updateWidgetSettings);
+  const [archives, setArchives] = useState<Archive[]>([]);
+  const [picking, setPicking] = useState(false);
   const [items, setItems] = useState<Note[]>([]);
   const [draft, setDraft] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
@@ -38,9 +45,18 @@ export function Notes({ instanceId, settings, size }: WidgetProps<NotesSettings>
       .catch((e) => setError(String(e)));
   }, [instanceId]);
 
-  useEffect(reload, [reload]);
+  const reloadArchives = useCallback(() => {
+    invoke<Archive[]>("notes_archives").then(setArchives).catch(() => setArchives([]));
+  }, []);
+
+  // 지운 뒤 "되돌리기" 로 돌아온 위젯이면, 지울 때 보관해 둔 자기 목록을 되찾는다.
+  // 처음 만든 위젯에는 해당 보관본이 없어 아무 일도 없다 (id 는 매번 새 uuid).
+  useEffect(() => {
+    invoke("notes_reclaim", { instanceId }).catch(() => {}).finally(reload);
+  }, [instanceId, reload]);
+  useEffect(reloadArchives, [reloadArchives]);
   // 같은 목록을 여러 위젯이 보고 있을 수 있으니 변경 이벤트로 다시 읽는다.
-  useEvent("notes://changed", reload);
+  useEvent("notes://changed", useCallback(() => { reload(); reloadArchives(); }, [reload, reloadArchives]));
 
   const run = (p: Promise<unknown>) =>
     p.then(() => { setError(null); reload(); }).catch((e) => setError(String(e)));
@@ -121,7 +137,12 @@ export function Notes({ instanceId, settings, size }: WidgetProps<NotesSettings>
       {error && <div className="notes-error">{error}</div>}
 
       <div className="notes-list" ref={listRef}>
-        {shown.length === 0 && <div className="dim">할 일이 없습니다</div>}
+        {shown.length === 0 && <div className="dim">아직 할 일이 없어요</div>}
+        {items.length === 0 && archives.length > 0 && (
+          <button className="notes-archive-open" onClick={() => setPicking(true)}>
+            <span aria-hidden>📦</span> 보관함에서 불러오기 ({archives.length})
+          </button>
+        )}
         {shown.map((n) => (
           <div key={n.id} data-note-id={n.id} className={`notes-item ${n.done ? "done" : ""} ${dragId === n.id ? "dragging" : ""}`}>
             <span
@@ -176,6 +197,23 @@ export function Notes({ instanceId, settings, size }: WidgetProps<NotesSettings>
         />
         <button onClick={add} disabled={!draft.trim()} title="추가" aria-label="할 일 추가">＋</button>
       </div>
+
+      {/* 위젯의 zoom·overflow 에 갇히지 않게 body 로 띄운다. */}
+      {picking && createPortal(
+        <ArchivePicker
+          instanceId={instanceId}
+          archives={archives}
+          closeLabel="닫기"
+          onClose={() => setPicking(false)}
+          onChanged={reloadArchives}
+          onLoaded={(a) => {
+            setPicking(false);
+            // 이름을 정하지 않은 위젯이면 보관본의 이름을 이어받는다.
+            if (!settings.title?.trim() || settings.title === "할 일") updateWidgetSettings(instanceId, { title: a.title });
+          }}
+        />,
+        document.body,
+      )}
     </div>
   );
 }

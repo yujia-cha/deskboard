@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { TOAST_TTL, useToast } from "./toast";
+import { TOAST_TTL, amendToast, useToast } from "./toast";
 
 describe("toast", () => {
   beforeEach(() => { vi.useFakeTimers(); useToast.getState().dismiss(); });
@@ -57,5 +57,24 @@ describe("toast", () => {
     useToast.getState().show({ message: "b" });
     useToast.getState().dismiss(old);
     expect(useToast.getState().current?.message).toBe("b");
+  });
+
+  it("amendToast changes only the wording — the undo action and timer stay", () => {
+    // Arrange
+    const run = vi.fn();
+    const id = useToast.getState().show({ message: "지웠어요", action: { label: "되돌리기", run } });
+    // Act
+    amendToast((m) => `${m} · 보관함에 넣었어요`);
+    vi.advanceTimersByTime(TOAST_TTL - 1);
+    useToast.getState().runAction(id);
+    // Assert
+    expect(run).toHaveBeenCalledTimes(1);
+    useToast.getState().show({ message: "x" });
+    expect(useToast.getState().current?.message).toBe("x");
+  });
+
+  it("amendToast with nothing on screen does nothing", () => {
+    amendToast((m) => m + "!");
+    expect(useToast.getState().current).toBeNull();
   });
 });

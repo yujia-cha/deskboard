@@ -1,5 +1,7 @@
 import type { WidgetDefinition } from "../types";
 import { Notes, type NotesSettings } from "./Notes";
+import { NotesAddFlow } from "./NotesAddFlow";
+import { NotesRemoveFlow } from "./NotesRemoveFlow";
 
 export const notesWidget: WidgetDefinition<NotesSettings> = {
   id: "notes",
@@ -8,6 +10,9 @@ export const notesWidget: WidgetDefinition<NotesSettings> = {
   component: Notes,
   defaultSize: { w: 280, h: 240 },
   minSize: { w: 180, h: 100 },
+  // 지울 때 보관/내보내기를 고르고, 새로 놓을 때 보관본을 불러올 수 있다.
+  addFlow: NotesAddFlow,
+  removeFlow: NotesRemoveFlow,
   settingsSchema: [
     // 목록은 위젯 인스턴스마다 독립이다 — 여러 개 띄워 용도별로 나눠 쓸 수 있다.
     { key: "title", label: "목록 이름", type: "text", default: "할 일", placeholder: "업무, 장보기…" },

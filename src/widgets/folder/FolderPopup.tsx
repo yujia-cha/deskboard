@@ -20,6 +20,8 @@ interface Props {
   accent?: string;
 }
 
+const FOOTER = 34;
+
 /** 펼침 팝업 — WidgetFrame 의 overflow/zoom 에 갇히지 않도록 document.body 에 portal 로 그린다. */
 export function FolderPopup({ instanceId, anchorEl, dir, entries, settings, onClose, onRefresh, accent }: Props) {
   const setOverlayRect = useSettings((s) => s.setOverlayRect);
@@ -29,12 +31,13 @@ export function FolderPopup({ instanceId, anchorEl, dir, entries, settings, onCl
   const popupId = `${instanceId}-popup`;
 
   const contentSize = useMemo(() => {
+    // FOOTER: 아래의 경로 줄("탐색기에서 열기")
     if (settings.layout === "list") {
-      return { w: 200, h: Math.min(320, Math.max(48, 16 + entries.length * 32)) };
+      return { w: 220, h: Math.min(320, Math.max(48, 16 + entries.length * 32)) + FOOTER };
     }
     const cols = Math.max(2, Math.min(8, settings.columns || 4));
     const rows = Math.max(1, Math.ceil(entries.length / cols));
-    return { w: cols * 72 + 16, h: Math.min(360, rows * 84 + 16) };
+    return { w: Math.max(220, cols * 72 + 16), h: Math.min(360, rows * 84 + 16) + FOOTER };
   }, [settings.layout, settings.columns, entries.length]);
 
   useEffect(() => {
@@ -78,6 +81,7 @@ export function FolderPopup({ instanceId, anchorEl, dir, entries, settings, onCl
   };
   const reveal = (entry: FolderEntry) => invoke("folder_reveal", { dir, path: entry.path }).catch(console.warn);
   const takeOut = (entry: FolderEntry) => invoke("folder_take_out", { dir, path: entry.path }).then(onRefresh).catch(console.warn);
+  const openDir = () => invoke("folder_open_dir", { dir }).catch(console.warn);
   const recycle = (entry: FolderEntry) => invoke("folder_recycle", { dir, path: entry.path }).then(onRefresh).catch(console.warn);
 
   if (!rect) return null;
@@ -102,6 +106,11 @@ export function FolderPopup({ instanceId, anchorEl, dir, entries, settings, onCl
           {settings.showItemNames && <span className="folder-item-name">{e.name}</span>}
         </button>
       ))}
+      {/* 이 위젯이 보는 폴더가 실제로 어디인지 — 처음 쓰는 사람이 파일을 찾을 수 있게 늘 보여 준다. */}
+      <div className="folder-popup-footer">
+        <span className="folder-popup-path" title={dir}>{`\u200e${dir}\u200e`}</span>
+        <button type="button" className="folder-popup-open" onClick={openDir}>탐색기에서 열기</button>
+      </div>
       {menu && (
         <ContextMenu
           id={`${instanceId}-item-menu`}

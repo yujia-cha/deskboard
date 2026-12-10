@@ -1,5 +1,5 @@
-import { useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { useSettings } from "../core/settings";
+import { memo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { useSettings, type WidgetInstance } from "../core/settings";
 import { hitsInRect, marqueeRect, type Box } from "../core/layout";
 import { widgetById } from "../widgets/registry";
 import { WidgetFrame } from "./WidgetFrame";
@@ -64,17 +64,25 @@ export function Canvas() {
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
     >
-      {instances.map((inst) => {
-        const def = widgetById(inst.widgetId);
-        if (!def) return null;
-        const C = def.component;
-        return (
-          <WidgetFrame key={inst.id} inst={inst}>
-            {(inner) => <C instanceId={inst.id} settings={inst.settings} size={inner} editing={!locked} />}
-          </WidgetFrame>
-        );
-      })}
+      {instances.map((inst) => <CanvasItem key={inst.id} inst={inst} locked={locked} />)}
       {band && <div className="marquee" style={{ left: band.x, top: band.y, width: band.w, height: band.h }} />}
     </div>
   );
 }
+
+/**
+ * 위젯 하나. `memo` 로 감싼 이유: 편집 모드에서 끄는 동안 매 포인터 이동마다 `instances`
+ * 배열이 새로 만들어진다. 움직이지 않은 위젯의 `inst` 는 같은 객체로 남으므로(`moveResize`·
+ * `moveMany` 가 바뀐 것만 새로 만든다) 여기서 걸러져 다시 그려지지 않는다.
+ * 렌더 함수를 Canvas 에서 바로 넘기면 매번 새 함수라 memo 가 무력해진다 — 그래서 한 겹 둔다.
+ */
+const CanvasItem = memo(function CanvasItem({ inst, locked }: { inst: WidgetInstance; locked: boolean }) {
+  const def = widgetById(inst.widgetId);
+  if (!def) return null;
+  const C = def.component;
+  return (
+    <WidgetFrame inst={inst}>
+      {(inner) => <C instanceId={inst.id} settings={inst.settings} size={inner} editing={!locked} />}
+    </WidgetFrame>
+  );
+});

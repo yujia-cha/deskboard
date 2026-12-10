@@ -4,6 +4,7 @@ import { Gauge } from "../../components/Gauge";
 import { Sparkline } from "../../components/Sparkline";
 import type { WidgetProps } from "../types";
 import { formatBytes, formatRate, rateCeiling, shortProcName } from "./format";
+import { useSysmonActive } from "./active";
 import "./SysMon.css";
 
 export interface SysMonSettings extends Record<string, unknown> {
@@ -26,6 +27,7 @@ const HISTORY = 30; // 2초 간격 × 30 = 60초
 const gb = (b: number) => (b / 1024 ** 3).toFixed(1);
 
 export function SysMon({ settings, size }: WidgetProps<SysMonSettings>) {
+  useSysmonActive();
   const s = useProviderEvent<SensorSample>("sysmon://update");
   const hist = useRef<{ cpu: number[]; gpu: number[]; mem: number[]; down: number[]; up: number[] }>(
     { cpu: [], gpu: [], mem: [], down: [], up: [] });

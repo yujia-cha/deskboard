@@ -94,6 +94,7 @@ pub fn run() {
             providers::wallpaper::get_wallpaper,
             providers::wallpaper::wallpaper_set_active,
             providers::sysmon::proc::sysmon_set_detail,
+            providers::sysmon::sysmon_set_active,
             providers::weather::weather_set_active,
             providers::weather::weather_search,
             providers::notes::notes_list,

@@ -97,7 +97,7 @@ fn window_rect(_app: &AppHandle) -> Option<Rect> {
 /// 선택한 모니터의 작업영역으로 창을 맞춘다. 적용된 사각형을 돌려준다.
 pub fn fit_to_work_area(app: &AppHandle, name: Option<&str>) -> Option<Rect> {
     let m = pick_monitor(name)?;
-    let win = app.get_webview_window("main")?;
+    let win = app.get_window("main")?;
     let _ = win.set_position(PhysicalPosition::new(m.work.x, m.work.y));
     let _ = win.set_size(PhysicalSize::new(m.work.w.max(1) as u32, m.work.h.max(1) as u32));
     Some(m.work)
@@ -157,7 +157,7 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                     });
                 }
                 "show" => {
-                    if let Some(w) = app.get_webview_window("main") {
+                    if let Some(w) = app.get_window("main") {
                         let visible = w.is_visible().unwrap_or(true);
                         let _ = if visible { w.hide() } else { w.show() };
                     }
@@ -364,7 +364,10 @@ pub fn start_hit_test(app: AppHandle) {
                 // 싼 검사(`invariant_broken`)로 거르기 때문에 이 주기로도 부담이 없다.
                 std::thread::sleep(std::time::Duration::from_millis(if bursting() { 16 } else { 50 }));
                 tick = tick.wrapping_add(1);
-                let Some(win) = app.get_webview_window("main") else { continue };
+                // **`get_webview_window` 를 쓰지 않는다.** 플레이어 위젯이 자식 웹뷰를 붙이면 창에
+                // 웹뷰가 둘이 되어 Tauri 가 그 창을 "웹뷰 창" 으로 보지 않고 None 을 준다 — 0.5.1-rc.1
+                // 에서 이 루프가 통째로 건너뛰어져 클릭 통과·z-order·포커스 반환이 그 자리에 얼었다.
+                let Some(win) = app.get_window("main") else { continue };
 
                 // 칠 것이 없는 위젯을 눌러 얻은 전경이면 원래 창에 돌려준다.
                 give_focus_back_if_idle(&app);
@@ -474,7 +477,7 @@ pub fn start_hit_test(app: AppHandle) {
 
 #[cfg(target_os = "windows")]
 fn main_hwnd(app: &AppHandle) -> Option<isize> {
-    let win = app.get_webview_window("main")?;
+    let win = app.get_window("main")?;
     // windows / windows-sys 의 HWND 버전 차이를 피하려고 raw 포인터로만 다룬다.
     win.hwnd().ok().map(|h| h.0 as isize)
 }
@@ -1259,6 +1262,21 @@ pub fn watch_foreground(_app: &AppHandle) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn main_window_is_never_looked_up_as_a_webview_window() {
+        // Arrange: 플레이어의 자식 웹뷰가 붙으면 웹뷰 창 조회는 None 이 된다
+        let banned = concat!("get_webview", "_window(");
+        let sources = [
+            ("window.rs", include_str!("window.rs")),
+            ("lib.rs", include_str!("lib.rs")),
+            ("player.rs", include_str!("player.rs")),
+        ];
+        // Act
+        let offenders: Vec<&str> = sources.iter().filter(|(_, s)| s.contains(banned)).map(|(n, _)| *n).collect();
+        // Assert
+        assert!(offenders.is_empty(), "메인 창은 get_window 로 찾아야 한다: {offenders:?}");
+    }
 
     #[test]
     fn opening_a_panel_while_locked_raises_the_window() {

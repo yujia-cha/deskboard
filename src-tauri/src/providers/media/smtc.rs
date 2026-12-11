@@ -1,7 +1,8 @@
 //! SMTC 읽기·제어 (Windows 전용). 순수 변환은 `mod.rs` 에 있고 여기서는 WinRT 호출만 한다.
 
-use super::{datetime_to_unix_ms, thumb_data_url, ticks_to_ms, MediaSession, MAX_THUMB_BYTES};
+use super::{datetime_to_unix_ms, seek_ticks, thumb_data_url, ticks_to_ms, wake, MediaSession, MAX_THUMB_BYTES};
 use std::collections::HashMap;
+use windows::Foundation::TypedEventHandler;
 use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSession as Session,
     GlobalSystemMediaTransportControlsSessionManager as Manager,
@@ -21,12 +22,34 @@ pub struct Reader {
     manager: Option<Manager>,
     /// app_id → (곡 키, 썸네일)
     thumbs: HashMap<String, (String, Option<String>)>,
+    /// 변경 이벤트를 걸어 둔 세션(app_id → 세션). 세션 객체를 쥐고 있어야 핸들러가 산다.
+    hooked: HashMap<String, Session>,
+}
+
+/// 세션의 변경 이벤트가 오면 읽기 스레드를 깨운다 — 재생 시작·시크가 다음 주기를 기다리지 않는다.
+fn hook_session(s: &Session) -> windows::core::Result<()> {
+    s.PlaybackInfoChanged(&TypedEventHandler::new(|_, _| { wake(); Ok(()) }))?;
+    s.TimelinePropertiesChanged(&TypedEventHandler::new(|_, _| { wake(); Ok(()) }))?;
+    s.MediaPropertiesChanged(&TypedEventHandler::new(|_, _| { wake(); Ok(()) }))?;
+    Ok(())
+}
+
+fn hook_manager(m: &Manager) -> windows::core::Result<()> {
+    m.SessionsChanged(&TypedEventHandler::new(|_, _| { wake(); Ok(()) }))?;
+    m.CurrentSessionChanged(&TypedEventHandler::new(|_, _| { wake(); Ok(()) }))?;
+    Ok(())
 }
 
 impl Reader {
     pub fn read(&mut self) -> Result<Vec<MediaSession>, String> {
         if self.manager.is_none() {
-            self.manager = Some(manager()?);
+            let m = manager()?;
+            // 이벤트를 못 걸어도 1초 주기로는 돈다 — 실패는 기록만.
+            if let Err(e) = hook_manager(&m) {
+                log::debug!("미디어 세션 관리자 이벤트를 걸지 못했습니다: {e}");
+            }
+            self.hooked.clear();
+            self.manager = Some(m);
         }
         let m = self.manager.as_ref().expect("방금 채웠다");
         let list = match m.GetSessions() {
@@ -45,6 +68,14 @@ impl Reader {
 
         let mut out = Vec::new();
         for s in &list {
+            if let Ok(id) = s.SourceAppUserModelId().map(|h| h.to_string()) {
+                if let std::collections::hash_map::Entry::Vacant(slot) = self.hooked.entry(id) {
+                    if let Err(e) = hook_session(&s) {
+                        log::debug!("세션 이벤트를 걸지 못했습니다({}): {e}", slot.key());
+                    }
+                    slot.insert(s.clone());
+                }
+            }
             match self.read_one(&s, current.as_deref()) {
                 Ok(v) => out.push(v),
                 Err(e) => log::debug!("세션 하나를 건너뜁니다: {e}"),
@@ -52,6 +83,7 @@ impl Reader {
         }
         // 사라진 세션의 썸네일은 버린다
         self.thumbs.retain(|id, _| out.iter().any(|s| &s.app_id == id));
+        self.hooked.retain(|id, _| out.iter().any(|s| &s.app_id == id));
         Ok(out)
     }
 
@@ -112,14 +144,29 @@ fn read_thumb(r: &IRandomAccessStreamReference) -> Option<String> {
     thumb_data_url(&ct, &buf)
 }
 
-/// `app_id` 세션에 동작을 보낸다. 앱이 받아들였는지(bool)를 돌려준다.
-pub fn control(app_id: &str, action: &str) -> Result<bool, String> {
+fn find_session(app_id: &str) -> Result<Session, String> {
     let m = manager()?;
     let list = m.GetSessions().map_err(|e| e.to_string())?;
-    let session = list
-        .into_iter()
+    list.into_iter()
         .find(|s| s.SourceAppUserModelId().map(|h| h.to_string() == app_id).unwrap_or(false))
-        .ok_or_else(|| "그 앱이 더 이상 재생하고 있지 않습니다".to_string())?;
+        .ok_or_else(|| "그 앱이 더 이상 재생하고 있지 않습니다".to_string())
+}
+
+/// 재생 위치를 옮긴다. 앱이 받아들였는지(bool)를 돌려준다.
+pub fn seek(app_id: &str, position_ms: i64) -> Result<bool, String> {
+    let session = find_session(app_id)?;
+    let t = session.GetTimelineProperties().map_err(|e| e.to_string())?;
+    let start = t.StartTime().map(|d| d.Duration).unwrap_or(0);
+    let end = t.EndTime().map(|d| d.Duration).unwrap_or(0);
+    session
+        .TryChangePlaybackPositionAsync(seek_ticks(start, end, position_ms))
+        .and_then(|o| o.get())
+        .map_err(|e| e.to_string())
+}
+
+/// `app_id` 세션에 동작을 보낸다. 앱이 받아들였는지(bool)를 돌려준다.
+pub fn control(app_id: &str, action: &str) -> Result<bool, String> {
+    let session = find_session(app_id)?;
     let op = match action {
         "toggle" => session.TryTogglePlayPauseAsync(),
         "next" => session.TrySkipNextAsync(),

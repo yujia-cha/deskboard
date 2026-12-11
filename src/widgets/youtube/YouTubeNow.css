@@ -7,9 +7,6 @@
 .yt-info { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
 .yt-title { font-size: var(--fs-title); font-weight: var(--fw-title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .yt-artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.yt-bar { height: 4px; border-radius: 2px; background: var(--track); overflow: hidden; }
-.yt-bar > span { display: block; height: 100%; background: var(--brand-youtube); transition: width 1s linear; }
-.yt-times { display: flex; justify-content: space-between; font-size: var(--fs-micro); font-variant-numeric: tabular-nums; margin-top: 2px; }
 .yt-controls { display: flex; align-items: center; gap: 6px; }
 .yt-controls button { background: transparent; border: 0; color: var(--text); border-radius: 50%; min-width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; font-size: var(--fs-sub); }
 .yt-controls button:hover { background: var(--fill-hover); }

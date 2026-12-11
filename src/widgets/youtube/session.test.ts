@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classify, formatTime, pickSession, progressAt, type MediaSession } from "./session";
+import { classify, pickSession, toTimeline, type MediaSession } from "./session";
 
 const s = (over: Partial<MediaSession>): MediaSession => ({
   app_id: "chrome.exe", title: "곡", artist: "", album: "", playing: false,
@@ -58,32 +58,27 @@ describe("pickSession", () => {
   });
 });
 
-describe("progressAt", () => {
-  it("adds the time since the last update while playing", () => {
-    // Arrange
-    const now = 10_000;
-    const st = { playing: true, position_ms: 30_000, duration_ms: 200_000, updated_at_ms: 7_000 };
+describe("own sessions", () => {
+  it("never shows what the dashboard itself plays (YouTube player widget)", () => {
+    // Arrange: 웹뷰 런타임은 msedge 로 시작하지만 브라우저가 아니다
+    const self = s({ app_id: "msedgewebview2.exe", playing: true });
+    const ours = s({ app_id: "com.user.deskboard", playing: true });
     // Act / Assert
-    expect(progressAt(st, now)).toBe(33_000);
+    expect(classify(self.app_id).kind).toBe("self");
+    expect(pickSession([self, ours], "youtube")).toBeNull();
+    expect(pickSession([self, ours], "all")).toBeNull();
   });
 
-  it("does not move while paused or when the update time is unknown", () => {
-    expect(progressAt({ playing: false, position_ms: 5_000, duration_ms: 9_000, updated_at_ms: 1 }, 99_999)).toBe(5_000);
-    expect(progressAt({ playing: true, position_ms: 5_000, duration_ms: 9_000, updated_at_ms: 0 }, 99_999)).toBe(5_000);
-  });
-
-  it("clamps to [0, duration] even with clock skew", () => {
-    expect(progressAt({ playing: true, position_ms: 8_000, duration_ms: 9_000, updated_at_ms: 0 + 1, }, 50_000)).toBe(9_000);
-    expect(progressAt({ playing: true, position_ms: -500, duration_ms: 9_000, updated_at_ms: 2_000 }, 1_000)).toBe(0);
-    expect(progressAt({ playing: true, position_ms: 1_000, duration_ms: 0, updated_at_ms: 1_000 }, 4_000)).toBe(4_000);
+  it("prefers YouTube Music over the YouTube app when both play", () => {
+    const yt = s({ app_id: "MSEdge._crx_agimnkijcaahngcdmfeangaknmldooml", playing: true, is_current: true });
+    const ytm = s({ app_id: "Chrome._crx_cinhimbnkkaeohfgghhklpknlkffjgod", playing: true });
+    expect(pickSession([yt, ytm], "youtube")).toBe(ytm);
   });
 });
 
-describe("formatTime", () => {
-  it("formats minutes, hours and negatives", () => {
-    expect(formatTime(0)).toBe("0:00");
-    expect(formatTime(-3_000)).toBe("0:00");
-    expect(formatTime(220_000)).toBe("3:40");
-    expect(formatTime(3_725_000)).toBe("1:02:05");
+describe("toTimeline", () => {
+  it("maps the session's timeline fields", () => {
+    expect(toTimeline(s({ position_ms: 5, duration_ms: 9, playing: true, updated_at_ms: 7 })))
+      .toEqual({ positionMs: 5, durationMs: 9, playing: true, at: 7 });
   });
 });

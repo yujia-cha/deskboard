@@ -331,6 +331,9 @@ pub async fn spotify_refresh(app: AppHandle) -> Result<(), String> {
     refresh_profile(&app).await
 }
 
+/// 제어 뒤 Spotify 가 상태를 반영할 때까지 기다렸다 다시 읽는 간격.
+const SETTLE_MS: u64 = 700;
+
 async fn run_control(app: &AppHandle, action: String, arg: Option<String>) -> Result<(), String> {
     with_api(app, move |api| Box::pin(async move {
         match action.as_str() {
@@ -341,6 +344,10 @@ async fn run_control(app: &AppHandle, action: String, arg: Option<String>) -> Re
             "play_context" => api.play_context(arg.as_deref().unwrap_or("")).await,
             "volume" => api.set_volume(arg.as_deref().and_then(|v| v.parse().ok()).unwrap_or(50)).await,
             "shuffle" => api.set_shuffle(arg.as_deref() == Some("true")).await,
+            "seek" => match arg.as_deref().and_then(|v| v.parse::<u64>().ok()) {
+                Some(ms) => api.seek(ms).await,
+                None => Err(ApiError::Status(400, "재생 위치가 올바르지 않습니다".into())),
+            },
             other => Err(ApiError::Status(400, format!("unknown action {other}"))),
         }
     })).await
@@ -361,9 +368,16 @@ pub async fn spotify_control(app: AppHandle, action: String, arg: Option<String>
         }
         r => r,
     }?;
-    // 제어 직후 상태를 바로 갱신 (볼륨은 드래그 중 연속 호출이라 다음 폴링에 맡긴다)
+    // 제어 직후 상태를 바로 갱신 (볼륨은 드래그 중 연속 호출이라 다음 폴링에 맡긴다).
+    // Spotify 는 명령을 받은 뒤 상태 API 에 반영하기까지 수백 ms 가 걸려, 바로 읽으면 옛 상태가
+    // 온다 — 그러면 다음 폴링(5초)까지 시간 바가 멈춰 보였다. 잠시 뒤 한 번 더 읽는다.
     if !is_volume {
         poll_once(&app).await;
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(SETTLE_MS)).await;
+            poll_once(&app).await;
+        });
     }
     Ok(())
 }

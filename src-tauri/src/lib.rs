@@ -6,6 +6,7 @@
 
 mod autostart;
 mod providers;
+mod player;
 mod window;
 
 pub fn run() {
@@ -103,6 +104,12 @@ pub fn run() {
             providers::media::media_set_active,
             providers::media::media_now,
             providers::media::media_control,
+            providers::media::media_seek,
+            player::player_show,
+            player::player_bounds,
+            player::player_hide,
+            player::player_close,
+            player::player_nav,
             providers::weather::weather_search,
             providers::notes::notes_list,
             providers::notes::notes_upsert,

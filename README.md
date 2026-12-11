@@ -44,8 +44,8 @@ Windows 러너에서 설치본을 빌드·서명해 릴리스에 붙인다. 설�
 | 할 일 | 없음 |
 | 플레이타임 | 없음. 앞에 떠 있는 창의 **실행 파일 이름만** 기록합니다 — 창 제목은 저장하지 않습니다. 3분 이상 입력이 없으면 세지 않습니다. 기록은 `%APPDATA%\com.user.deskboard\activity.sqlite`, 120일 뒤 자동 삭제 |
 | GitHub | **classic** Personal Access Token — 위젯의 [토큰 만들기] 를 누르면 필요한 스코프(`repo`, `notifications`, `read:user`)가 선택된 채로 열립니다. `read:user` 가 없으면 기여도 잔디만 비어 보입니다. fine-grained 토큰은 리뷰 요청 PR 검색에서 403 이 납니다. 토큰은 Windows DPAPI 로 암호화해 저장하며 이 PC 의 이 계정에서만 풀립니다. 보여주는 것: 최근 1년 기여도 잔디, 리뷰 요청·담당 이슈·미확인 알림 수, 그리고 등록한 저장소(8개까지)마다 열린 PR/이슈·내 차례인 것·그 저장소의 알림·기본 브랜치 CI |
-| YouTube · YT Music (지금 재생 중) | 없음 — 브라우저나 앱에서 재생 중인 것을 Windows 미디어 세션에서 읽습니다. 브라우저 탭은 사이트를 알려 주지 않아 "YouTube 만" 은 YouTube 계열 앱 + 브라우저입니다 |
-| YouTube 플레이어 | 없음 — 동영상·재생목록 링크를 붙여넣으면 위젯 안에서 재생합니다. 로그인하지 않은 플레이어라 광고가 나올 수 있고, 퍼가기를 막은 영상은 재생되지 않습니다 |
+| YouTube Music (지금 재생 중) | 없음 — 브라우저나 앱에서 재생 중인 곡을 Windows 미디어 세션에서 읽습니다. 시간 바를 눌러 이동할 수 있습니다. 브라우저 탭은 사이트를 알려 주지 않아 브라우저에서 재생 중인 다른 영상도 함께 보일 수 있습니다 |
+| YouTube 플레이어 | 없음 — 위젯 안의 작은 브라우저로 youtube.com 을 그대로 씁니다(검색·추천·재생목록). 로그인은 선택이며, 앱 안 브라우저라 구글이 로그인을 막을 수 있습니다. 유튜브·구글 주소만 열고 다른 링크는 기본 브라우저로 엽니다 |
 | Spotify | [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) 에서 앱 생성 → Redirect URI `http://127.0.0.1:8888/callback` 추가 → Client ID 를 위젯에 입력. 재생 제어는 Premium 계정만 |
 
 ## 다른 PC 에 설치할 때

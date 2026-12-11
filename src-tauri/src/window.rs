@@ -687,6 +687,9 @@ pub fn ui_set_keyboard_wanted(app: AppHandle, active: bool) {
 struct FocusSnapshot {
     /// 대시보드가 키보드를 쓰는 중이다 (입력란·편집 모드·설정 패널·팝업)
     keyboard_wanted: bool,
+    /// 커서가 YouTube 플레이어(자식 웹뷰) 위다 — 그 안의 검색창에 칠 수 있다(`player.rs`).
+    /// 메인 웹뷰는 자식 웹뷰의 포커스를 모르므로 `keyboard_wanted` 로는 알 수 없다.
+    over_player: bool,
     /// 지금 전경이 우리다
     we_are_foreground: bool,
     /// 마우스 버튼이 눌려 있다 (드래그 중)
@@ -726,8 +729,8 @@ enum FocusDecision {
 /// 가만히 두면 IME 표시가 잠깐 어긋날 뿐이지만, 엉뚱한 창을 깨우면 사용자가 보던 화면이 바뀐다.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 fn focus_decision(s: &FocusSnapshot) -> FocusDecision {
-    if s.keyboard_wanted || !s.we_are_foreground {
-        return FocusDecision::Keep; // 쓰는 중이거나, 이미 다른 창으로 옮겨 갔다.
+    if s.keyboard_wanted || s.over_player || !s.we_are_foreground {
+        return FocusDecision::Keep; // 쓰는 중이거나(플레이어 포함), 이미 다른 창으로 옮겨 갔다.
     }
     // 드래그 도중에 전경을 넘기면 활성화가 바뀌며 마우스 캡처가 끊길 수 있다. 놓을 때까지 미룬다.
     if s.button_down {
@@ -779,6 +782,7 @@ fn give_focus_back_if_idle(app: &AppHandle) {
     });
     let snapshot = FocusSnapshot {
         keyboard_wanted: KEYBOARD_WANTED.load(Ordering::Relaxed),
+        over_player: cursor_pos().map(|(x, y)| crate::player::point_over_player(x, y)).unwrap_or(false),
         we_are_foreground: we_are_foreground(app),
         button_down: mouse_held(),
         came_from_desktop: PREV_WAS_DESKTOP.load(Ordering::Relaxed),
@@ -1360,6 +1364,9 @@ mod tests {
     fn while_the_dashboard_wants_the_keyboard_focus_stays() {
         // 입력란·편집 모드(Esc)·설정 패널·열린 팝업 — 전부 프론트가 하나로 접어 알린다.
         let s = FocusSnapshot { keyboard_wanted: true, ..clicked_a_clock() };
+        assert_eq!(focus_decision(&s), FocusDecision::Keep);
+        // 플레이어(자식 웹뷰) 위를 눌렀다 — 유튜브 검색창에 칠 수 있다
+        let s = FocusSnapshot { over_player: true, ..clicked_a_clock() };
         assert_eq!(focus_decision(&s), FocusDecision::Keep);
     }
 

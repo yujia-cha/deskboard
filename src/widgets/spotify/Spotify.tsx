@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { invokeInOrder, useProviderData } from "../../core/ipc";
 import { useSettings } from "../../core/settings";
+import type { Timeline } from "../../core/seek";
+import { SeekBar } from "../../components/SeekBar";
 import type { WidgetProps } from "../types";
 import { VolumeControl } from "./VolumeControl";
 import { clampVolume, toggleMute } from "./volume";
@@ -19,52 +21,29 @@ interface Playback {
 }
 interface Playlist { uri: string; name: string; total: number; owner: string; image: string | null }
 
-// 음수는 0:00 으로 — 시계가 잠깐이라도 "-1:59" 를 보여주면 고장으로 읽힌다.
-const mmss = (ms: number) => {
-  const t = Math.max(0, ms);
-  return `${Math.floor(t / 60000)}:${String(Math.floor((t % 60000) / 1000)).padStart(2, "0")}`;
-};
-
 /**
- * 진행 시간 — **이 컴포넌트만** 1초마다 다시 그린다.
- * 위쪽(앨범 아트·플레이리스트 목록)까지 매초 리렌더할 이유가 없다.
+ * 진행 시간 — 공용 `SeekBar`(보간·클릭/드래그 시크). 기준점은 백엔드가 찍은 `fetched_at`.
  *
- * 기준점은 백엔드가 찍은 `fetched_at` 이고, 새 폴링 결과가 올 때마다 0 에서 다시 센다.
- * 예전에는 부모가 들고 있던 `now` 상태에서 `fetched_at` 을 뺐는데, 그 타이머는 **재생 중에만**
- * 돌아 멈춰 있는 동안 `now` 가 과거에 굳었다. 그래서 재생을 누른 직후 첫 1초 동안
- * `now - fetched_at` 이 **음수**가 되어 진행 시간이 "-3:20" 처럼 찍혔다 (사용자 보고).
+ * 곡이 끝나면 다음 폴링(최대 5초)을 기다리지 않고 바로 묻는다. Spotify 가 아직 다음 곡으로
+ * 넘어가지 않았으면 매번 다시 묻게 되므로 3초 간격을 둔다.
+ * 시크는 Premium 만 된다 — 아니면 보기 전용.
  */
-function Progress({ playback }: { playback: Playback | null }) {
-  const [elapsed, setElapsed] = useState(0);
-  // 곡이 끝난 직후 Spotify 가 아직 다음 곡으로 넘어가지 않았으면 매초 다시 묻게 된다 — 간격을 둔다.
+function Progress({ playback, premium, onError }: { playback: Playback | null; premium: boolean; onError: (m: string) => void }) {
   const lastPoll = useRef(0);
-  const fetchedAt = playback?.fetched_at ?? 0;
-  const playing = !!playback?.is_playing;
-  const duration = playback?.duration_ms ?? 0;
-  const base = playback?.progress_ms ?? 0;
-
-  useEffect(() => {
-    setElapsed(0);
-    if (!playing) return;
-    const t = setInterval(() => {
-      const e = Math.max(0, Date.now() - fetchedAt);
-      setElapsed(e);
-      // 곡이 끝났으면 다음 폴링(최대 5초)을 기다리지 않고 바로 물어본다.
-      if (duration > 0 && base + e >= duration && Date.now() - lastPoll.current > 3000) {
-        clearInterval(t);
-        lastPoll.current = Date.now();
-        invoke("spotify_poll").catch(() => {});
-      }
-    }, 1000);
-    return () => clearInterval(t);
-  }, [playing, fetchedAt, duration, base]);
-
-  const progress = duration > 0 ? Math.min(duration, base + elapsed) : base + elapsed;
-  const pct = duration > 0 ? (progress / duration) * 100 : 0;
+  const onEnd = useCallback(() => {
+    if (Date.now() - lastPoll.current < 3000) return;
+    lastPoll.current = Date.now();
+    invoke("spotify_poll").catch(() => {});
+  }, []);
+  const timeline: Timeline | null = playback
+    ? { positionMs: playback.progress_ms, durationMs: playback.duration_ms, playing: playback.is_playing, at: playback.fetched_at }
+    : null;
+  const seek = premium && playback?.track_id
+    ? (ms: number) => invoke<void>("spotify_control", { action: "seek", arg: String(Math.round(ms)) })
+    : undefined;
   return (
     <div className="sp-progress">
-      <div className="sp-bar"><span style={{ width: `${pct}%` }} /></div>
-      <div className="sp-times dim"><span>{mmss(progress)}</span><span>{mmss(duration)}</span></div>
+      <SeekBar timeline={timeline} onSeek={seek} onError={onError} onEnd={onEnd} color="var(--brand-spotify)" />
     </div>
   );
 }
@@ -137,7 +116,7 @@ export function Spotify({ instanceId, settings, size }: WidgetProps<SpotifySetti
           ) : (
             <div className="dim">재생 중인 곡 없음{status.display_name ? ` · ${status.display_name}` : ""}</div>
           )}
-          <Progress playback={playback} />
+          <Progress playback={playback} premium={status.premium} onError={setError} />
           <div className="sp-controls">
             <button onClick={() => control("previous")} title="이전" aria-label="이전 곡">⏮</button>
             <button className="sp-play" onClick={() => control(playback?.is_playing ? "pause" : "play")} title={playback?.is_playing ? "일시정지" : "재생"} aria-label={playback?.is_playing ? "일시정지" : "재생"}>

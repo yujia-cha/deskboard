@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { embedUrl, parseYouTube } from "./url";
+import { HOME, MOBILE_BELOW_PX, overlaps, parseYouTube, startPage, isMobileView } from "./url";
 
 describe("parseYouTube", () => {
   it("reads the common link shapes", () => {
@@ -28,18 +28,38 @@ describe("parseYouTube", () => {
   });
 });
 
-describe("embedUrl", () => {
-  it("builds a nocookie embed with the origin", () => {
+describe("startPage", () => {
+  it("opens the watch page of a pasted video, keeping its playlist", () => {
     // Arrange
-    const ref = { videoId: "dQw4w9WgXcQ", listId: null };
+    const link = "https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG";
     // Act
-    const url = embedUrl(ref, "http://tauri.localhost");
+    const url = startPage(link);
     // Assert
-    expect(url).toBe("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0&playsinline=1&origin=http%3A%2F%2Ftauri.localhost");
+    expect(url).toBe("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG");
   });
 
-  it("uses videoseries for a playlist without a video and drops odd origins", () => {
-    const url = embedUrl({ videoId: null, listId: "PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG" }, "tauri://localhost");
-    expect(url).toBe("https://www.youtube-nocookie.com/embed/videoseries?rel=0&playsinline=1&list=PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG");
+  it("opens a playlist page, and the home page for empty or unreadable links", () => {
+    expect(startPage("https://www.youtube.com/playlist?list=PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG"))
+      .toBe("https://www.youtube.com/playlist?list=PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG");
+    expect(startPage("")).toBe(HOME);
+    expect(startPage("https://evil.com/watch?v=dQw4w9WgXcQ")).toBe(HOME);
+  });
+});
+
+describe("isMobileView", () => {
+  it("switches to the mobile site below the threshold only in auto mode", () => {
+    expect(isMobileView("auto", MOBILE_BELOW_PX - 1)).toBe(true);
+    expect(isMobileView("auto", MOBILE_BELOW_PX)).toBe(false);
+    expect(isMobileView("desktop", 200)).toBe(false);
+    expect(isMobileView("mobile", 2000)).toBe(true);
+  });
+});
+
+describe("overlaps", () => {
+  it("detects overlap but not mere touching", () => {
+    const a = { x: 0, y: 0, w: 100, h: 100 };
+    expect(overlaps(a, { x: 50, y: 50, w: 100, h: 100 })).toBe(true);
+    expect(overlaps(a, { x: 100, y: 0, w: 10, h: 10 })).toBe(false);
+    expect(overlaps(a, { x: 200, y: 200, w: 10, h: 10 })).toBe(false);
   });
 });

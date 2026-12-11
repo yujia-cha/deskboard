@@ -56,6 +56,26 @@ describe("layout", () => {
     expect(existing.some((e) => overlaps({ x, y, w: 300, h: 200 }, e))).toBe(false);
   });
 
+  it("findFreeSlot 는 이웃과 기본 배치 간격(16px)을 둔다", () => {
+    // Arrange
+    const existing = defaultInstances({ w: 1920, h: 1040 });
+    // Act
+    const { x, y } = findFreeSlot(existing, 300, 200, { w: 1920, h: 1040 });
+    // Assert: 사방으로 16px 늘린 사각형도 아무것과 겹치지 않는다
+    expect(existing.some((e) => overlaps({ x: x - 16, y: y - 16, w: 332, h: 232 }, e))).toBe(false);
+  });
+
+  it("findFreeSlot 는 빈 화면에서 여백 자리, 옆 위젯 오른쪽 + 16px 에 붙여 놓는다", () => {
+    expect(findFreeSlot([], 300, 200, { w: 1920, h: 1040 })).toEqual({ x: 24, y: 24 });
+    expect(findFreeSlot([{ x: 24, y: 24, w: 300, h: 200 }], 300, 200, { w: 1920, h: 1040 })).toEqual({ x: 340, y: 24 });
+  });
+
+  it("findFreeSlot 는 오른쪽에 자리가 없으면 아래 줄로 내려간다 (경계값: 딱 맞는 폭)", () => {
+    // 폭 24+300+16+300+24 = 664 — 두 번째가 딱 들어간다. 663 이면 아래로.
+    expect(findFreeSlot([{ x: 24, y: 24, w: 300, h: 200 }], 300, 200, { w: 664, h: 1040 })).toEqual({ x: 340, y: 24 });
+    expect(findFreeSlot([{ x: 24, y: 24, w: 300, h: 200 }], 300, 200, { w: 663, h: 1040 })).toEqual({ x: 24, y: 240 });
+  });
+
   it("findFreeSlot falls back when nothing fits", () => {
     expect(findFreeSlot([{ x: 0, y: 0, w: 5000, h: 5000 }], 300, 200, { w: 1920, h: 1040 })).toEqual({ x: 24, y: 24 });
   });

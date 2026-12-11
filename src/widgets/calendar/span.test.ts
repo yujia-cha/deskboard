@@ -147,9 +147,16 @@ describe("moveStart / nudgeEnd", () => {
     const moved = moveStart(ev("2026-12-11T22:00", "2026-12-12T02:00", false), "2026-12-13T22:00");
     expect(moved.ends_at).toBe("2026-12-14T02:00");
   });
-  it("같은 날 시작 시각을 종료 뒤로 옮기면 종료를 끌어온다", () => {
-    const moved = moveStart(ev("2026-12-11T09:00", "2026-12-11T10:00", false), "2026-12-11T11:00");
-    expect(moved.ends_at).toBe("2026-12-11T11:00");
+  it("시간 일정의 시작 시각만 바꾸면 길이(1시간)를 지킨다", () => {
+    const moved = moveStart(ev("2026-12-11T09:00", "2026-12-11T10:00", false), "2026-12-11T15:00");
+    expect(moved.ends_at).toBe("2026-12-11T16:00");
+  });
+  it("길이를 지키다 자정·월말을 넘으면 날짜도 넘어간다", () => {
+    const moved = moveStart(ev("2026-12-11T09:00", "2026-12-11T10:30", false), "2026-12-31T23:30");
+    expect(moved.ends_at).toBe("2027-01-01T01:00");
+  });
+  it("길이 0 인 일정은 0 으로 남는다", () => {
+    expect(moveStart(ev("2026-12-11T09:00", "2026-12-11T09:00", false), "2026-12-11T11:00").ends_at).toBe("2026-12-11T11:00");
   });
   it("+1일 / −1일, 시작보다 앞으로는 가지 않는다", () => {
     const one = ev("2026-12-11", "2026-12-11");

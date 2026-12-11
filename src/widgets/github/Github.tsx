@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { invokeInOrder, useEvent } from "../../core/ipc";
+import { useEvent } from "../../core/ipc";
+import { ownRepos, useGithubActive } from "./active";
 import type { WidgetProps } from "../types";
 import { fitGrid, padWeek, ROWS, type Day } from "./heatmap";
 import "./Github.css";
@@ -65,12 +66,9 @@ export function Github({ settings, size, editing }: WidgetProps<GithubSettings>)
     invoke<Snapshot>("github_fetch").then(setSnap).catch((e) => setErr(String(e)));
   }, []);
 
+  useGithubActive(repos);
   const key = repos.join(",");
-  useEffect(() => {
-    invokeInOrder("github_set_active", { active: true, repos: key ? key.split(",") : [] });
-    refresh();
-    return () => { invokeInOrder("github_set_active", { active: false, repos: [] }); };
-  }, [key, refresh]);
+  useEffect(refresh, [key, refresh]);
 
   useEvent("github://changed", refresh);
   useEvent<Snapshot>("github://update", setSnap);
@@ -109,7 +107,9 @@ export function Github({ settings, size, editing }: WidgetProps<GithubSettings>)
 
   // 좁아지면 아래에서부터 접는다 — 남길 순서는 숫자 → 잔디 → 저장소 목록.
   const showGrass = settings.showContributions && !!snap.contributions && size.h >= 110;
-  const showRepos = settings.showRepos && snap.repos.length > 0 && size.h >= 150;
+  // 다른 GitHub 위젯의 저장소도 함께 받아 온다 — 내 것만 그린다
+  const myRepos = ownRepos(snap.repos, repos);
+  const showRepos = settings.showRepos && myRepos.length > 0 && size.h >= 150;
 
   return (
     <div className="gh">
@@ -130,11 +130,11 @@ export function Github({ settings, size, editing }: WidgetProps<GithubSettings>)
 
       {showRepos && (
         <div className="gh-repos">
-          {snap.repos.map((r) => <RepoRow key={r.repo} r={r} onOpen={open} />)}
+          {myRepos.map((r) => <RepoRow key={r.repo} r={r} onOpen={open} />)}
         </div>
       )}
 
-      {settings.showRepos && snap.repos.length === 0 && !snap.error && size.h >= 150 && (
+      {settings.showRepos && myRepos.length === 0 && !snap.error && size.h >= 150 && (
         <div className="dim gh-hint">설정에 owner/repo 를 넣으면 저장소별 현황이 보입니다</div>
       )}
 

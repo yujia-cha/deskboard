@@ -64,3 +64,25 @@
 .cal-span button { background: var(--fill); border: 0; color: var(--accent); border-radius: 6px; padding: 1px 6px; font-size: var(--fs-meta); }
 .cal-span button:disabled, .cal-actions button:disabled { opacity: .45; }
 .cal-editor input[aria-invalid=true] { border-color: var(--danger); }
+/* 막대는 끌 수 있다 (얇은 선 모드 제외) — 몸통 = 이동, 양 끝 = 기간 조절 */
+.cal-weeks:not(.thin) .cal-bar { pointer-events: auto; cursor: grab; }
+.cal-bar.dragging { cursor: grabbing; box-shadow: 0 0 0 2px var(--text); }
+.cal-bar-grip { position: absolute; top: 0; bottom: 0; width: 6px; cursor: ew-resize; }
+.cal-bar-grip.start { left: 0; } .cal-bar-grip.end { right: 0; }
+.cal-field { display: inline-flex; align-items: center; gap: 4px; color: var(--text-dim); font-size: var(--fs-meta); }
+.cal-field select, .cal-field input[type=date] {
+  background: var(--fill); border: 1px solid var(--border); border-radius: 8px; padding: 3px 6px; color: var(--text);
+}
+.cal-field select option { background: var(--menu-bg); }
+.cal-repeat-note { flex-wrap: wrap; }
+/* 다가오는 일정 (작은 크기) */
+.cal-agenda-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; overflow: auto; }
+.cal-agenda-item {
+  width: 100%; display: flex; align-items: center; gap: 6px; text-align: left;
+  background: transparent; border: 0; border-radius: 6px; padding: 3px 6px; min-height: 22px;
+}
+.cal-agenda-item:hover { background: var(--fill); }
+.cal-agenda-item i { width: 6px; height: 6px; border-radius: 3px; flex: 0 0 auto; }
+.cal-agenda-when { color: var(--text-dim); font-size: var(--fs-meta); flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+.cal-agenda-item.ongoing .cal-agenda-when { color: var(--ok); font-weight: var(--fw-bold); }
+.cal-agenda-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

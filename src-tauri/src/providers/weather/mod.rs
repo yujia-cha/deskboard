@@ -1,43 +1,29 @@
 //! 날씨 — [Open-Meteo](https://open-meteo.com). 가입도 API 키도 필요 없다.
 //!
-//! 위젯이 떠 있을 때만 15분 주기로 받아온다. 위치는 설정의 위도/경도이고,
+//! 위젯이 떠 있을 때만 15분 주기로 받아온다. 위치는 위젯 설정의 위도/경도이고, 위젯마다
+//! 다를 수 있다 — 위치마다 따로 받아 `weather://update` 에 좌표를 실어 보낸다(`places.rs`).
 //! 도시 이름으로 찾는 건 `weather_search` (Open-Meteo Geocoding, 역시 키 불필요).
 
 mod codes;
+mod places;
 
 use super::Provider;
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::{AtomicBool, Ordering};
+use places::Places;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
 pub use codes::{describe, icon_for};
 
-/// 위젯이 떠 있는가. 꺼져 있으면 네트워크를 건드리지 않는다.
-static ACTIVE: AtomicBool = AtomicBool::new(false);
-/// 프론트가 설정한 좌표.
-static PLACE: Mutex<Option<(f64, f64)>> = Mutex::new(None);
+/// 위젯들이 보고 있는 위치. 비어 있으면 네트워크를 건드리지 않는다.
+static PLACES: Mutex<Places> = Mutex::new(Places::new());
 
 const POLL: Duration = Duration::from_secs(15 * 60);
 /// 실패 후 다시 시도하기까지.
 const RETRY: Duration = Duration::from_secs(60);
-/// 대기를 이만큼씩 쪼갠다 — 위젯을 막 띄웠거나 도시를 바꿨을 때 15분을 기다리지 않도록.
+/// 받아올 차례를 이만큼마다 본다 — 위젯을 막 띄웠거나 도시를 바꿨을 때 오래 기다리지 않도록.
 const SLICE: Duration = Duration::from_secs(2);
-
-/// `total` 만큼 자되, 그 사이에 위젯이 꺼지거나 좌표가 바뀌면 곧바로 깬다.
-fn nap(total: Duration, place: Option<(f64, f64)>) {
-    let mut left = total;
-    while left > Duration::ZERO {
-        let step = SLICE.min(left);
-        std::thread::sleep(step);
-        left = left.saturating_sub(step);
-        let now = PLACE.lock().ok().and_then(|p| *p);
-        if now != place || !ACTIVE.load(Ordering::Relaxed) {
-            return;
-        }
-    }
-}
 
 #[derive(Debug, Clone, Serialize, Default, PartialEq)]
 pub struct Hour {
@@ -65,6 +51,9 @@ pub struct Weather {
     pub hourly: Vec<Hour>,
     /// 사람이 읽을 오류. 성공이면 None.
     pub error: Option<String>,
+    /// 어느 위치의 날씨인가 — 위젯은 자기 설정의 좌표와 같은 것만 받는다.
+    pub lat: f64,
+    pub lon: f64,
 }
 
 /// Open-Meteo 응답 중 우리가 쓰는 부분만.
@@ -163,6 +152,8 @@ pub fn parse(json: &str, now_hour: u8) -> Result<Weather, String> {
         low_c: r.daily.temperature_2m_min.first().copied().unwrap_or(f64::NAN),
         hourly,
         error: None,
+        lat: 0.0,
+        lon: 0.0,
     })
 }
 
@@ -171,20 +162,21 @@ fn hour_of(t: &str) -> Option<u8> {
     t.split('T').nth(1)?.split(':').next()?.parse().ok()
 }
 
-/// 프론트가 위젯 표시 여부와 좌표를 알려준다.
+/// 위젯이 이 좌표를 보기 시작했다(`active`) / 그만 본다. 위젯마다 한 번씩 부른다 —
+/// 같은 도시를 보는 위젯이 여럿이면 세어 두었다가 마지막 위젯이 빠질 때 멈춘다.
+/// 좌표가 없거나 범위를 벗어나면 아무것도 하지 않는다.
 #[tauri::command]
 pub fn weather_set_active(active: bool, lat: Option<f64>, lon: Option<f64>) {
-    ACTIVE.store(active, Ordering::Relaxed);
-    if let (Some(lat), Some(lon)) = (lat, lon) {
-        if lat.is_finite() && lon.is_finite() && (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon) {
-            if let Ok(mut p) = PLACE.lock() {
-                *p = Some((lat, lon));
-            }
-            return;
-        }
+    let (Some(lat), Some(lon)) = (lat, lon) else { return };
+    if !(lat.is_finite() && lon.is_finite() && (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon)) {
+        return;
     }
-    if let Ok(mut p) = PLACE.lock() {
-        *p = None;
+    if let Ok(mut p) = PLACES.lock() {
+        if active {
+            p.acquire(lat, lon, Instant::now());
+        } else {
+            p.release(lat, lon);
+        }
     }
 }
 
@@ -276,18 +268,15 @@ impl Provider for WeatherProvider {
             .spawn(move || {
                 let src = OpenMeteo;
                 loop {
-                    let place = PLACE.lock().ok().and_then(|p| *p);
-                    // 위젯이 없거나 위치가 없으면 네트워크를 건드리지 않는다.
-                    // 짧게 자야 위젯을 띄운 직후 바로 받아온다.
-                    if !ACTIVE.load(Ordering::Relaxed) || place.is_none() {
+                    // 받아올 차례인 위치가 없으면(위젯이 없거나 모두 최근에 받음) 짧게 잔다.
+                    let next = PLACES.lock().ok().and_then(|p| p.next_due(Instant::now()));
+                    let Some((lat, lon)) = next else {
                         std::thread::sleep(SLICE);
                         continue;
-                    }
-                    let (lat, lon) = place.unwrap();
-
+                    };
                     let now_hour = chrono::Local::now().format("%H").to_string().parse().unwrap_or(0);
                     let failed;
-                    let snap = match src.fetch(lat, lon).and_then(|b| parse(&b, now_hour)) {
+                    let mut snap = match src.fetch(lat, lon).and_then(|b| parse(&b, now_hour)) {
                         Ok(w) => { failed = false; w }
                         Err(e) => {
                             log::warn!("weather: {e}");
@@ -295,10 +284,12 @@ impl Provider for WeatherProvider {
                             Weather { error: Some(e), ..Default::default() }
                         }
                     };
+                    (snap.lat, snap.lon) = (lat, lon);
                     let _ = app.emit("weather://update", snap);
-
-                    // 실패하면 빨리 다시 해본다. 도시를 바꾸면 자다가도 깬다.
-                    nap(if failed { RETRY } else { POLL }, place);
+                    // 실패하면 빨리 다시 해본다.
+                    if let Ok(mut p) = PLACES.lock() {
+                        p.schedule(lat, lon, if failed { RETRY } else { POLL }, Instant::now());
+                    }
                 }
             })
             .expect("spawn weather thread");

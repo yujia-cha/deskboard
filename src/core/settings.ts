@@ -210,12 +210,23 @@ const viewport = () => ({
   h: (typeof window !== "undefined" && window.innerHeight) || 1040,
 });
 
-/** 기존 위젯과 겹치지 않는 첫 자리 (좌→우, 상→하, 40px 스텝). 못 찾으면 (24,24). */
+/**
+ * 기존 위젯과 겹치지 않고 **기본 배치와 같은 간격(`GAP`)** 을 두는 첫 자리 (위→아래, 왼→오른).
+ * 못 찾으면 (24,24).
+ *
+ * 후보는 여백(24)과 기존 위젯의 오른쪽·아래 변 + 간격뿐이다 — 들어갈 자리가 있다면 그 사각형을
+ * 왼쪽·위로 밀어 붙였을 때 반드시 이 좌표들 중 하나에 멈추므로 빠뜨리는 자리가 없다.
+ * (예전에는 40px 격자를 훑어 새 위젯이 이웃에 딱 붙거나 들쭉날쭉 떨어졌다.)
+ */
 export function findFreeSlot(existing: R[], w: number, h: number, bounds = viewport()): { x: number; y: number } {
-  const STEP = 40, M = 24;
-  for (let y = M; y + h <= bounds.h - M; y += STEP)
-    for (let x = M; x + w <= bounds.w - M; x += STEP)
-      if (!existing.some((e) => overlaps({ x, y, w, h }, e))) return { x, y };
+  const M = DEFAULT_MARGIN;
+  const fits = (x: number, y: number) =>
+    x + w <= bounds.w - M && y + h <= bounds.h - M &&
+    !existing.some((e) => overlaps({ x: x - GAP, y: y - GAP, w: w + 2 * GAP, h: h + 2 * GAP }, e));
+  const edges = (vals: number[]) => [...new Set(vals)].filter((v) => v >= M).sort((a, b) => a - b);
+  const xs = edges([M, ...existing.map((e) => e.x + e.w + GAP)]);
+  const ys = edges([M, ...existing.map((e) => e.y + e.h + GAP)]);
+  for (const y of ys) for (const x of xs) if (fits(x, y)) return { x, y };
   return { x: M, y: M };
 }
 
@@ -386,7 +397,7 @@ export const useSettings = create<State>((set, get) => ({
     // `tauri.conf.json` 의 1100×700 이다). 그 크기로 접어 저장해 버리면 넓은 화면에서 짜 둔
     // 배치가 한 번에 뭉개지고 되돌릴 수 없다. 화면에 보이는 것만 고치고, 디스크에는
     // 사용자가 실제로 무언가를 옮겼을 때 함께 적힌다.
-    set({ ...s, loaded: true });
+    set({ ...s, instances: normalized, loaded: true });
     applyTheme(s);
     invoke("set_canvas_monitor", { name: s.canvasMonitor }).catch(console.warn);
     // 자동 시작 등록은 백엔드(autostart.rs::sync)가 시작 시 `autostart` 값에 맞춰 처리한다.

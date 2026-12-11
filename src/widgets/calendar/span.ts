@@ -11,6 +11,90 @@ import { addDays, differenceInCalendarDays, format } from "date-fns";
 
 export interface SpanEvent {
   id: string; title: string; starts_at: string; ends_at: string; all_day: boolean; color: string; note: string;
+  /** "" | daily | weekly | monthly | yearly — 회차는 백엔드가 펼쳐 준다. */
+  repeat?: string;
+  /** 반복 종료일(그날 시작하는 회차까지). "" = 끝없이 */
+  repeat_until?: string;
+  /** 시작 몇 분 전 알림. -1 = 없음. 종일은 그날 오전 9시 기준 */
+  remind_min?: number;
+  /** 반복에서 빠진 회차의 시작일들(쉼표 구분) — "이 일정만" 고치거나 지운 회차 */
+  repeat_except?: string;
+  /** "이 일정만" 으로 떼어 낸 회차면 원본 반복의 id (원본을 지우면 함께 지워진다) */
+  detached_from?: string;
+  /** 반복 회차일 때만 — 원본의 시작·종료 */
+  series_starts_at?: string;
+  series_ends_at?: string;
+}
+
+/** 화면에서 회차를 가리키는 열쇠 — 반복 회차는 id 가 같으므로 시작을 붙인다. */
+export const occKey = (e: Pick<SpanEvent, "id" | "starts_at">) => `${e.id}@${e.starts_at}`;
+
+/** 회차 → 저장할 원본. 반복이 아니면 그대로. */
+export function seriesOf<E extends SpanEvent>(e: E): E {
+  if (!e.series_starts_at || !e.series_ends_at) return e;
+  const { series_starts_at, series_ends_at, ...rest } = e;
+  return { ...rest, starts_at: series_starts_at, ends_at: series_ends_at } as E;
+}
+
+/** 반복 회차인가 — 고치거나 지울 때 "이 일정만 / 모든 반복" 을 묻는다. */
+export const isOccurrence = (e: SpanEvent) => !!e.repeat && !!e.series_starts_at;
+
+/** 빠진 회차 목록에 날짜 하나를 더한다 (정렬·중복 제거). */
+export function addExcept(list: string | undefined, day: string): string {
+  const set = new Set((list ?? "").split(",").map((d) => d.trim()).filter(Boolean));
+  set.add(day.slice(0, 10));
+  return [...set].sort().join(",");
+}
+
+function stripSeries<E extends SpanEvent>(e: E): E {
+  const { series_starts_at: _a, series_ends_at: _b, ...rest } = e;
+  return rest as E;
+}
+
+/**
+ * 회차를 고친 값 → 시리즈 전체에 적용할 원본. 회차가 원본에서 떨어진 날 수만큼 되돌린다 —
+ * 3번째 회차를 하루 늦추면 원본도 하루 늦춰져 모든 회차가 하루씩 밀린다.
+ */
+export function toSeries<E extends SpanEvent>(occ: E, edited: E): E {
+  const offset = occ.series_starts_at ? daysBetween(occ.series_starts_at, occ.starts_at) : 0;
+  const back = (s: string) => addDayKey(s, -offset) + s.slice(10);
+  const next = { ...stripSeries(edited), starts_at: back(edited.starts_at), ends_at: back(edited.ends_at) };
+  return carrySeriesDates(seriesOf(occ), next);
+}
+
+/**
+ * 반복 원본을 며칠 옮겼으면 **빠진 회차 날짜와 끝나는 날도 같은 날 수만큼** 옮긴다.
+ *
+ * 안 그러면 (1) "이 일정만" 지우거나 바꾼 회차의 날짜가 더 이상 회차와 맞지 않아 옮긴 자리에
+ * 회차가 되살아나 떼어 낸 일정과 겹치고, (2) 끝나는 날이 그대로라 마지막 회차가 조용히 빠지거나
+ * 끝나는 날을 넘겨 옮기면 저장이 거부된다.
+ * 사용자가 편집기에서 직접 바꾼 값(원본과 다른 값)은 건드리지 않는다.
+ */
+export function carrySeriesDates<E extends SpanEvent>(original: E, next: E): E {
+  if (!next.repeat) return next;
+  const delta = daysBetween(original.starts_at, next.starts_at);
+  if (delta === 0) return next;
+  const out = { ...next };
+  if ((next.repeat_except ?? "") === (original.repeat_except ?? "") && next.repeat_except) {
+    out.repeat_except = next.repeat_except.split(",").map((d) => d.trim()).filter(Boolean)
+      .map((d) => addDayKey(d, delta)).sort().join(",");
+  }
+  if (next.repeat_until && next.repeat_until === original.repeat_until) {
+    out.repeat_until = addDayKey(next.repeat_until, delta);
+  }
+  return out;
+}
+
+/**
+ * "이 일정만" — 원본에는 이 회차의 날짜를 빠진 회차로 더하고, 고친 값은 반복 없는 새 일정으로 떼어 낸다.
+ * 날짜는 회차가 **원래 있던** 날(`occ`)로 센다 — 고친 값의 날짜를 쓰면 옮긴 회차가 원래 자리에 남는다.
+ */
+export function detachOccurrence<E extends SpanEvent>(occ: E, edited: E): { series: E; single: E } {
+  const series = seriesOf(occ);
+  return {
+    series: { ...series, repeat_except: addExcept(series.repeat_except, occ.starts_at) },
+    single: { ...stripSeries(edited), id: "", repeat: "", repeat_until: "", repeat_except: "" },
+  };
 }
 
 export const dayKey = (d: Date) => format(d, "yyyy-MM-dd");
@@ -129,15 +213,31 @@ export function validateEvent(ev: Pick<SpanEvent, "title" | "starts_at" | "ends_
   return null;
 }
 
-/** 시작을 옮기면 기간을 지킨 채 종료도 같이 옮긴다 — 시작만 바꿨다가 종료가 앞서는 일을 막는다. */
+/** `yyyy-MM-ddTHH:mm` 을 벽시계 그대로의 분으로 — 시간대·서머타임과 무관하게 길이를 잰다. */
+const TIMED = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/;
+const wallMinutes = (s: string): number | null => {
+  const m = TIMED.exec(s);
+  if (!m) return null;
+  const [, y, mo, d, h, mi] = m.map(Number);
+  return Date.UTC(y, mo - 1, d, h, mi) / 60000;
+};
+const fromWallMinutes = (min: number): string => new Date(min * 60000).toISOString().slice(0, 16);
+
+/**
+ * 시작을 옮기면 **길이를 지킨 채** 종료도 같이 옮긴다 — 시작만 바꿨다가 종료가 앞서는 일을 막는다.
+ * 시간 일정은 분 단위 길이(09:00~10:00 의 시작을 15:00 으로 → 15:00~16:00), 종일은 날 수를 지킨다.
+ */
 export function moveStart<E extends SpanEvent>(ev: E, nextStart: string): E {
   if (!nextStart) return { ...ev, starts_at: nextStart };
+  const [s0, e0, s1] = [wallMinutes(ev.starts_at), wallMinutes(ev.ends_at), wallMinutes(nextStart)];
+  if (!ev.all_day && s0 !== null && e0 !== null && s1 !== null) {
+    return { ...ev, starts_at: nextStart, ends_at: fromWallMinutes(s1 + Math.max(0, e0 - s0)) };
+  }
   const shift = daysBetween(ev.starts_at, nextStart);
   const endDay = addDayKey(ev.ends_at, shift);
   const time = (s: string) => s.slice(10); // "" 또는 "T09:00"
   let ends_at = endDay + time(ev.ends_at);
-  // 같은 날 안에서 시각만 바꾼 경우 — 길이를 시각까지 맞추진 않지만 거꾸로는 두지 않는다
-  if (ends_at < nextStart) ends_at = nextStart;
+  if (ends_at < nextStart) ends_at = nextStart; // 형식이 섞인 값이라도 거꾸로는 두지 않는다
   return { ...ev, starts_at: nextStart, ends_at };
 }
 
@@ -151,4 +251,71 @@ export function nudgeEnd<E extends SpanEvent>(ev: E, days: number): E {
 export function msUntilMidnight(now: Date): number {
   const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
   return next.getTime() - now.getTime();
+}
+
+/** 막대 끌기 — 몸통은 기간째 옮기고, 끝은 그쪽 날만 옮긴다. */
+export type BarDrag = "move" | "start" | "end";
+
+/**
+ * 막대를 `from` 날에서 잡아 `to` 날에 놓았을 때의 새 일정.
+ * 반복 회차를 끌면 **시리즈 전체**가 같은 날 수만큼 움직인다 (원본 날짜에 같은 차이를 더한다).
+ * 끝을 끌어 반대쪽 끝을 넘으면 하루짜리에서 멈춘다 — 뒤집히지 않는다.
+ * 시각은 그대로 둔다 (날짜만 바꾼다).
+ */
+export function dragEvent<E extends SpanEvent>(occ: E, mode: BarDrag, from: string, to: string): E {
+  return carrySeriesDates(seriesOf(occ), dragDates(occ, mode, from, to));
+}
+
+function dragDates<E extends SpanEvent>(occ: E, mode: BarDrag, from: string, to: string): E {
+  const delta = daysBetween(from, to);
+  const base = seriesOf(occ);
+  if (delta === 0) return base;
+  const shift = (s: string, n: number) => addDayKey(s, n) + s.slice(10);
+  if (mode === "move") return { ...base, starts_at: shift(base.starts_at, delta), ends_at: shift(base.ends_at, delta) };
+  const len = spanLength(occ) - 1; // 회차가 차지하는 추가 날 수
+  if (mode === "start") {
+    const d = Math.min(delta, len);
+    let starts_at = shift(base.starts_at, d);
+    // 같은 날이 되면 시각이 거꾸로일 수 있다 — 종료 시각을 시작에 맞춘다
+    const ends_at = base.ends_at < starts_at ? starts_at : base.ends_at;
+    if (!base.all_day && starts_at > ends_at) starts_at = ends_at;
+    return { ...base, starts_at, ends_at };
+  }
+  const d = Math.max(delta, -len);
+  const ends_at = shift(base.ends_at, d);
+  return { ...base, ends_at: ends_at < base.starts_at ? base.starts_at : ends_at };
+}
+
+export interface AgendaItem<E> {
+  ev: E;
+  /** "진행 중 · 2일 남음" / "오늘 14:00" / "12/17 (목)" 등 왼쪽 설명 */
+  when: string;
+  ongoing: boolean;
+}
+
+const WD = ["일", "월", "화", "수", "목", "금", "토"];
+
+/**
+ * 다가오는 일정 목록 — 작은 위젯용.
+ * 이미 시작했지만 안 끝난 여러 날 일정이 맨 위("진행 중 · N일 남음", 오늘 끝나면 "오늘까지"),
+ * 그다음 오늘 이후 시작하는 것을 시작 순으로. 지난 것은 뺀다.
+ */
+export function agenda<E extends SpanEvent>(events: E[], today: string, limit: number): AgendaItem<E>[] {
+  const md = (k: string) => `${Number(k.slice(5, 7))}/${Number(k.slice(8, 10))} (${WD[keyToDate(k).getDay()]})`;
+  const dayWord = (k: string) => (k === today ? "오늘" : k === addDayKey(today, 1) ? "내일" : md(k));
+  const ongoing: AgendaItem<E>[] = [];
+  const upcoming: AgendaItem<E>[] = [];
+  for (const ev of events) {
+    const { start, end } = eventDays(ev);
+    if (end < today) continue;
+    if (start < today) {
+      const left = daysBetween(today, end);
+      ongoing.push({ ev, ongoing: true, when: left === 0 ? "진행 중 · 오늘까지" : `진행 중 · ${left}일 남음` });
+    } else {
+      const time = ev.all_day ? (spanLength(ev) > 1 ? `${spanLength(ev)}일` : "종일") : ev.starts_at.slice(11, 16);
+      upcoming.push({ ev, ongoing: false, when: `${dayWord(start)} ${time}` });
+    }
+  }
+  const byStart = (a: AgendaItem<E>, b: AgendaItem<E>) => a.ev.starts_at.localeCompare(b.ev.starts_at) || a.ev.title.localeCompare(b.ev.title);
+  return [...ongoing.sort(byStart), ...upcoming.sort(byStart)].slice(0, Math.max(0, limit));
 }

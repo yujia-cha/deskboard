@@ -139,6 +139,10 @@ impl<'a> Api<'a> {
     pub async fn set_volume(&self, percent: u32) -> Result<(), ApiError> {
         self.send(reqwest::Method::PUT, &format!("/me/player/volume?volume_percent={}", percent.min(100)), None).await
     }
+    /// 재생 위치 이동 (Premium). `position_ms` 는 곡 처음부터.
+    pub async fn seek(&self, position_ms: u64) -> Result<(), ApiError> {
+        self.send(reqwest::Method::PUT, &format!("/me/player/seek?position_ms={position_ms}"), None).await
+    }
     pub async fn set_shuffle(&self, on: bool) -> Result<(), ApiError> {
         self.send(reqwest::Method::PUT, &format!("/me/player/shuffle?state={on}"), None).await
     }

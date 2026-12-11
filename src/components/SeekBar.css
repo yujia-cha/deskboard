@@ -1,0 +1,24 @@
+/* 재생 시간 바 — 막대는 4px 이지만 누르는 자리(.seek-hit)는 16px 로 넉넉히 */
+.seek { display: flex; flex-direction: column; gap: 0; min-width: 0; }
+.seek-hit { position: relative; height: 16px; display: flex; align-items: center; touch-action: none; outline: none; }
+.seek.seekable .seek-hit { cursor: pointer; }
+.seek-hit:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 4px; }
+.seek-track { position: relative; width: 100%; height: 4px; border-radius: 2px; background: var(--track); overflow: hidden; }
+.seek.seekable .seek-hit:hover .seek-track, .seek.dragging .seek-track { height: 6px; border-radius: 3px; }
+/* transform 은 합성만 다시 한다 — width 를 바꾸면 매번 레이아웃이 돈다 */
+.seek-fill { position: absolute; inset: 0; background: var(--seek-color); transform-origin: left center; transform: scaleX(var(--seek-frac)); }
+.seek-fill.smooth { transition: transform 250ms linear; }
+.seek-knob {
+  position: absolute; top: 50%; left: calc(var(--seek-frac) * 100%); width: 12px; height: 12px; margin: -6px 0 0 -6px;
+  border-radius: 50%; background: var(--seek-color); box-shadow: var(--shadow-pop);
+  opacity: 0; transform: scale(0.6); transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+  pointer-events: none;
+}
+.seek-knob.smooth { transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease), left 250ms linear; }
+.seek.seekable .seek-hit:hover .seek-knob, .seek.dragging .seek-knob, .seek-hit:focus-visible .seek-knob { opacity: 1; transform: scale(1); }
+.seek-tip {
+  position: absolute; bottom: 100%; transform: translateX(-50%); margin-bottom: 2px; padding: 1px 6px; border-radius: 6px;
+  background: var(--surface-strong); color: var(--text); font-size: var(--fs-micro); font-variant-numeric: tabular-nums;
+  box-shadow: var(--shadow-pop); pointer-events: none; white-space: nowrap;
+}
+.seek-times { display: flex; justify-content: space-between; font-size: var(--fs-micro); font-variant-numeric: tabular-nums; }

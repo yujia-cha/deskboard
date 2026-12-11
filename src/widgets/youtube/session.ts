@@ -1,3 +1,5 @@
+import type { Timeline } from "../../core/seek";
+
 /**
  * 시스템 미디어 세션(`providers/media`) 중 무엇을 보여 줄지 고르는 순수 함수들.
  *
@@ -17,7 +19,7 @@ export interface MediaSession {
   is_current: boolean;
 }
 
-export type SourceKind = "ytmusic" | "youtube" | "browser" | "app";
+export type SourceKind = "ytmusic" | "youtube" | "browser" | "app" | "self";
 export type SourceFilter = "youtube" | "all";
 
 /**
@@ -37,8 +39,16 @@ const BROWSERS: [RegExp, string][] = [
   [/vivaldi/i, "Vivaldi"],
 ];
 
+/**
+ * 대시보드 자신 — YouTube 플레이어 위젯(웹뷰)이 재생하면 SMTC 에 우리 앱으로 올라온다.
+ * 그 위젯은 유튜브 화면을 그대로 보여 주므로 여기서 또 보일 필요가 없다. 웹뷰 런타임(`msedgewebview2`)은
+ * `^msedge` 에 걸리므로 브라우저보다 **먼저** 본다.
+ */
+const SELF = /deskboard|msedgewebview2/i;
+
 /** 앱 id 로 출처를 가른다. PWA 는 브라우저 id 를 품고 있으므로 YouTube 계열을 **먼저** 본다. */
 export function classify(appId: string): { kind: SourceKind; label: string } {
+  if (SELF.test(appId)) return { kind: "self", label: "Deskboard" };
   if (YT_MUSIC.some((r) => r.test(appId))) return { kind: "ytmusic", label: "YouTube Music" };
   if (YOUTUBE.some((r) => r.test(appId))) return { kind: "youtube", label: "YouTube" };
   const browser = BROWSERS.find(([r]) => r.test(appId));
@@ -48,40 +58,29 @@ export function classify(appId: string): { kind: SourceKind; label: string } {
 }
 
 /**
- * 고르는 순서: **재생 중** > YouTube 계열 앱 > 시스템이 고른 현재 세션.
+ * 고르는 순서: **재생 중** > YouTube Music 앱 > YouTube 앱 > 시스템이 고른 현재 세션.
  * 재생 여부가 출처보다 먼저다 — 멈춰 둔 YT Music 앱이 재생 중인 브라우저를 가리면 안 된다.
  */
 const score = (s: MediaSession) => {
   const k = classify(s.app_id).kind;
-  return (s.playing ? 4 : 0) + (k === "ytmusic" || k === "youtube" ? 2 : 0) + (s.is_current ? 1 : 0);
+  return (s.playing ? 8 : 0) + (k === "ytmusic" ? 4 : k === "youtube" ? 2 : 0) + (s.is_current ? 1 : 0);
 };
+
+/** 세션을 시간 바가 쓰는 꼴로. */
+export function toTimeline(s: MediaSession): Timeline {
+  return { positionMs: s.position_ms, durationMs: s.duration_ms, playing: s.playing, at: s.updated_at_ms };
+}
 
 /**
  * 보여 줄 세션 하나. 재생 중이 아니어도(일시정지) 남겨 둔다 — 멈춘 곡을 다시 틀 수 있어야 한다.
  * 제목이 빈 세션(광고 사이·로딩 중)은 고르지 않는다.
  */
 export function pickSession(sessions: MediaSession[], filter: SourceFilter): MediaSession | null {
-  const pool = filter === "all" ? sessions : sessions.filter((s) => classify(s.app_id).kind !== "app");
+  const pool = sessions.filter((s) => {
+    const k = classify(s.app_id).kind;
+    return k !== "self" && (filter === "all" || k !== "app");
+  });
   const usable = pool.filter((s) => s.title.trim() !== "");
   if (usable.length === 0) return null;
   return usable.reduce((best, s) => (score(s) > score(best) ? s : best));
-}
-
-/**
- * 지금의 재생 위치(ms). 재생 중이면 SMTC 가 위치를 찍은 시각부터 흐른 만큼 더한다.
- * 시계가 어긋나 음수가 되거나 길이를 넘지 않도록 자른다.
- */
-export function progressAt(s: Pick<MediaSession, "playing" | "position_ms" | "duration_ms" | "updated_at_ms">, now: number): number {
-  let p = s.position_ms;
-  if (s.playing && s.updated_at_ms > 0) p += Math.max(0, now - s.updated_at_ms);
-  p = Math.max(0, p);
-  return s.duration_ms > 0 ? Math.min(s.duration_ms, p) : p;
-}
-
-/** 음수는 0:00, 1시간이 넘으면 h:mm:ss. */
-export function formatTime(ms: number): string {
-  const t = Math.floor(Math.max(0, ms) / 1000);
-  const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
-  const ss = String(s).padStart(2, "0");
-  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }

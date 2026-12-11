@@ -6,6 +6,7 @@
 
 mod autostart;
 mod providers;
+mod player;
 mod window;
 
 pub fn run() {
@@ -17,7 +18,7 @@ pub fn run() {
     #[cfg(not(debug_assertions))]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
         use tauri::Manager;
-        if let Some(w) = app.get_webview_window("main") {
+        if let Some(w) = app.get_window("main") {
             let _ = w.show();
         }
     }));
@@ -103,6 +104,13 @@ pub fn run() {
             providers::media::media_set_active,
             providers::media::media_now,
             providers::media::media_control,
+            providers::media::media_seek,
+            player::player_show,
+            player::player_bounds,
+            player::player_hide,
+            player::player_close,
+            player::player_nav,
+            player::player_volume,
             providers::weather::weather_search,
             providers::notes::notes_list,
             providers::notes::notes_upsert,

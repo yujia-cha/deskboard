@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { invokeInOrder, useProviderData } from "../../core/ipc";
+import { SeekBar } from "../../components/SeekBar";
 import type { WidgetProps } from "../types";
-import { classify, formatTime, pickSession, progressAt, type MediaSession, type SourceFilter } from "./session";
+import { classify, pickSession, toTimeline, type MediaSession, type SourceFilter } from "./session";
 import "./YouTubeNow.css";
 
 export interface YouTubeNowSettings extends Record<string, unknown> {
@@ -10,34 +11,10 @@ export interface YouTubeNowSettings extends Record<string, unknown> {
   showArt: boolean;
 }
 
-/** 진행 시간 — **이 컴포넌트만** 1초마다 다시 그린다 (썸네일까지 매초 그릴 이유가 없다). */
-function Progress({ session }: { session: MediaSession }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    setNow(Date.now());
-    if (!session.playing) return;
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [session.playing, session.updated_at_ms, session.position_ms]);
-
-  const pos = progressAt(session, now);
-  const pct = session.duration_ms > 0 ? (pos / session.duration_ms) * 100 : 0;
-  // 라이브 방송 등 길이가 없으면 막대를 숨긴다 — 0% 에 멈춘 막대는 고장처럼 보인다.
-  if (session.duration_ms <= 0) return null;
-  return (
-    <div className="yt-progress">
-      <div className="yt-bar" role="progressbar" aria-label="재생 위치"
-        aria-valuemin={0} aria-valuemax={session.duration_ms} aria-valuenow={pos}>
-        <span style={{ width: `${pct}%` }} />
-      </div>
-      <div className="yt-times dim"><span>{formatTime(pos)}</span><span>{formatTime(session.duration_ms)}</span></div>
-    </div>
-  );
-}
-
 /**
- * 지금 재생 중 — 브라우저·앱에서 재생 중인 YouTube / YouTube Music.
+ * YouTube Music — 지금 재생 중인 곡의 리모컨(제목·썸네일·시간 바·재생 제어).
  * 데이터는 Windows 미디어 세션(`providers/media`)에서 온다. 로그인·키가 필요 없다.
+ * 영상을 **보는** 것은 YouTube 플레이어 위젯의 몫이고, 그 위젯이 트는 것은 여기서 빠진다(`session.ts::SELF`).
  */
 export function YouTubeNow({ settings, size }: WidgetProps<YouTubeNowSettings>) {
   const sessions = useProviderData<MediaSession[]>("media://update", "media_now");
@@ -57,22 +34,27 @@ export function YouTubeNow({ settings, size }: WidgetProps<YouTubeNowSettings>) 
     return (
       <div className="yt-empty dim">
         <span className="yt-logo" aria-hidden>▶</span>
-        <span>YouTube나 YouTube Music을 재생하면 여기에 나와요</span>
+        <span>YouTube Music을 재생하면 여기에 나와요</span>
       </div>
     );
   }
 
+  const appId = session.app_id;
   const control = async (action: "toggle" | "next" | "previous") => {
     setError(null);
-    try { await invoke("media_control", { appId: session.app_id, action }); } catch (e) { setError(String(e)); }
+    try { await invoke("media_control", { appId, action }); } catch (e) { setError(String(e)); }
   };
-  const source = classify(session.app_id);
+  const seek = async (positionMs: number) => {
+    setError(null);
+    await invoke("media_seek", { appId, positionMs: Math.round(positionMs) });
+  };
+  const source = classify(appId);
   const artSize = Math.max(48, Math.min(110, size.h * 0.55));
   const subtitle = [session.artist, session.album].filter(Boolean).join(" · ");
 
   return (
     <div className="yt">
-      <div className="yt-source dim" title={session.app_id}>
+      <div className="yt-source dim" title={appId}>
         <span className="yt-logo" aria-hidden>▶</span>{source.label}
       </div>
       <div className="yt-now">
@@ -84,7 +66,7 @@ export function YouTubeNow({ settings, size }: WidgetProps<YouTubeNowSettings>) 
         <div className="yt-info">
           <div className="yt-title" title={session.title}>{session.title}</div>
           {subtitle && <div className="yt-artist dim" title={subtitle}>{subtitle}</div>}
-          <Progress session={session} />
+          <SeekBar timeline={toTimeline(session)} onSeek={seek} onError={setError} color="var(--brand-youtube)" />
           <div className="yt-controls">
             <button onClick={() => control("previous")} title="이전" aria-label="이전">⏮</button>
             <button className="yt-play" onClick={() => control("toggle")}

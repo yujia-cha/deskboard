@@ -1,12 +1,24 @@
-.ytp-frame { width: 100%; height: 100%; border: 0; border-radius: calc(var(--radius) * 0.5); display: block; background: var(--fill); }
-/* 편집 중에는 iframe 이 포인터를 삼키지 않게 — 끌기·크기 조절이 먼저다 */
-.ytp-frame.editing { pointer-events: none; }
-.ytp-form { height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 6px; font-size: var(--fs-label); }
-.ytp-label { font-weight: var(--fw-label); }
-.ytp-row { display: flex; gap: 6px; }
-.ytp-row input { flex: 1; min-width: 0; background: var(--fill); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; color: var(--text); }
-.ytp-row input[aria-invalid="true"] { border-color: var(--danger); }
-.ytp-row button { background: var(--fill-hover); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; min-height: 32px; color: var(--text); }
-.ytp-row button:disabled { opacity: .5; cursor: default; }
-.ytp-hint { font-size: var(--fs-meta); }
+.ytp { container-type: inline-size; height: 100%; display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-label); }
+.ytp-bar { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; }
+.ytp-bar button {
+  background: transparent; border: 0; color: var(--text); border-radius: 8px;
+  min-width: 32px; height: 28px; display: inline-flex; align-items: center; justify-content: center; font-size: var(--fs-sub);
+}
+.ytp-bar button:hover { background: var(--fill-hover); }
+.ytp-bar button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ytp-brand { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: var(--fs-meta); white-space: nowrap; overflow: hidden; }
+.ytp-logo { color: var(--brand-youtube); font-size: var(--fs-micro); }
+/* 네이티브 웹뷰가 이 자리에 겹친다 — 모서리를 자를 수 없어 살짝 둥근 배경만 깐다 */
+.ytp-view { position: relative; flex: 1 1 auto; min-height: 0; border-radius: 6px; background: var(--fill); overflow: hidden; }
+.ytp-placeholder { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 8px; }
+.ytp-placeholder .ytp-logo { font-size: 22px; }
 .ytp-error { color: var(--danger); font-size: var(--fs-meta); }
+/* 소리: 🔊 + 막대(+ 숫자). 막대는 남는 폭을 나눠 갖되 너무 좁아지지 않게 */
+.ytp-volume { display: inline-flex; align-items: center; gap: 4px; flex: 0 1 150px; min-width: 72px; margin-left: 4px; }
+.ytp-volume input[type="range"] {
+  flex: 1; min-width: 40px; height: 28px; margin: 0; background: transparent; accent-color: var(--brand-youtube); cursor: pointer;
+}
+.ytp-volume input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 4px; }
+.ytp-volume-num { min-width: 2.2em; text-align: right; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+/* 좁으면 소리 숫자·"YouTube" 글자는 뺀다 (위젯 크기는 배율이 섞여 있어 폭은 CSS 로 잰다) */
+@container (max-width: 380px) { .ytp-roomy { display: none; } }

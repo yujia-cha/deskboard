@@ -5,9 +5,6 @@
 .sp-info { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 4px; }
 .sp-title { font-size: var(--fs-title); font-weight: var(--fw-title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sp-artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sp-bar { height: 4px; border-radius: 2px; background: var(--track); overflow: hidden; }
-.sp-bar > span { display: block; height: 100%; background: var(--brand-spotify); transition: width 1s linear; }
-.sp-times { display: flex; justify-content: space-between; font-size: var(--fs-micro); font-variant-numeric: tabular-nums; margin-top: 2px; }
 .sp-controls { display: flex; align-items: center; gap: 4px; }
 .sp-controls button { background: transparent; border: 0; color: var(--text); border-radius: 50%; width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; font-size: var(--fs-sub); }
 .sp-controls button:hover { background: var(--fill-hover); }

@@ -97,7 +97,7 @@ fn window_rect(_app: &AppHandle) -> Option<Rect> {
 /// 선택한 모니터의 작업영역으로 창을 맞춘다. 적용된 사각형을 돌려준다.
 pub fn fit_to_work_area(app: &AppHandle, name: Option<&str>) -> Option<Rect> {
     let m = pick_monitor(name)?;
-    let win = app.get_webview_window("main")?;
+    let win = app.get_window("main")?;
     let _ = win.set_position(PhysicalPosition::new(m.work.x, m.work.y));
     let _ = win.set_size(PhysicalSize::new(m.work.w.max(1) as u32, m.work.h.max(1) as u32));
     Some(m.work)
@@ -157,7 +157,7 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                     });
                 }
                 "show" => {
-                    if let Some(w) = app.get_webview_window("main") {
+                    if let Some(w) = app.get_window("main") {
                         let visible = w.is_visible().unwrap_or(true);
                         let _ = if visible { w.hide() } else { w.show() };
                     }
@@ -342,6 +342,62 @@ fn cursor_outside_all(
         .any(|r| lx >= r.x && lx <= r.x + r.w && ly >= r.y && ly <= r.y + r.h)
 }
 
+/// 클릭 통과를 켜고 끈다 — **tao 의 `set_ignore_cursor_events` 를 쓰지 않는다.**
+///
+/// tao 는 켜고 끌 때마다 `GWL_STYLE` 을 자기 플래그로 통째로 다시 쓰는데, 그 값에는 늘 `WS_CAPTION`·`WS_SYSMENU` 가
+/// 들어가고 `SWP_FRAMECHANGED` 까지 보낸다. 커서가 위젯을 드나들 때마다 그러니 레이어드 창 위에 옛 모양 제목
+/// 표시줄이 한순간 보이거나(rc.2), 설치 직후에는 창 전체에 테두리·제목 표시줄이 남았다(rc.3 스크린샷).
+/// 그래서 확장 스타일의 두 비트(`WS_EX_TRANSPARENT | WS_EX_LAYERED`, tao 와 같은 최종 상태)만 직접 바꾸고,
+/// 누가 제목 표시줄 스타일을 되살렸으면 걷어 낸다.
+///
+/// 캐시가 아니라 **실제 스타일과 비교**한다 — 다른 경로(tao 의 `show()` 등)가 스타일을 다시 써도 다음 틱에 맞춰진다.
+#[cfg(target_os = "windows")]
+fn set_click_through(win: &tauri::Window, ignore: bool, _cache: &mut bool) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, GWL_STYLE, SWP_FRAMECHANGED,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_CAPTION, WS_EX_LAYERED,
+        WS_EX_TRANSPARENT, WS_THICKFRAME,
+    };
+    let Ok(h) = win.hwnd() else { return };
+    let h = h.0 as windows_sys::Win32::Foundation::HWND;
+    // SAFETY: h 는 살아 있는 메인 창이다. 스타일 읽기·쓰기는 어느 스레드에서도 된다.
+    unsafe {
+        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+        let bits = (WS_EX_TRANSPARENT | WS_EX_LAYERED) as isize;
+        let want = click_through_exstyle(ex, ignore, bits);
+        if want != ex {
+            SetWindowLongPtrW(h, GWL_EXSTYLE, want);
+        }
+        let style = GetWindowLongPtrW(h, GWL_STYLE);
+        let frame = (WS_CAPTION | WS_THICKFRAME) as isize;
+        if style & frame != 0 {
+            SetWindowLongPtrW(h, GWL_STYLE, style & !frame);
+            SetWindowPos(
+                h,
+                std::ptr::null_mut(),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn set_click_through(win: &tauri::Window, ignore: bool, cache: &mut bool) {
+    if ignore != *cache && win.set_ignore_cursor_events(ignore).is_ok() {
+        *cache = ignore;
+    }
+}
+
+/// 원하는 확장 스타일: 클릭 통과면 `bits` 를 켜고, 아니면 끈다. 나머지 비트는 그대로.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn click_through_exstyle(ex: isize, ignore: bool, bits: isize) -> isize {
+    if ignore { ex | bits } else { ex & !bits }
+}
+
 pub fn start_hit_test(app: AppHandle) {
     app.manage(HitRegions(Mutex::new(HitState::default())));
     if let Some(r) = fit_to_work_area(&app, None) {
@@ -364,7 +420,10 @@ pub fn start_hit_test(app: AppHandle) {
                 // 싼 검사(`invariant_broken`)로 거르기 때문에 이 주기로도 부담이 없다.
                 std::thread::sleep(std::time::Duration::from_millis(if bursting() { 16 } else { 50 }));
                 tick = tick.wrapping_add(1);
-                let Some(win) = app.get_webview_window("main") else { continue };
+                // **`get_webview_window` 를 쓰지 않는다.** 플레이어 위젯이 자식 웹뷰를 붙이면 창에
+                // 웹뷰가 둘이 되어 Tauri 가 그 창을 "웹뷰 창" 으로 보지 않고 None 을 준다 — 0.5.1-rc.1
+                // 에서 이 루프가 통째로 건너뛰어져 클릭 통과·z-order·포커스 반환이 그 자리에 얼었다.
+                let Some(win) = app.get_window("main") else { continue };
 
                 // 칠 것이 없는 위젯을 눌러 얻은 전경이면 원래 창에 돌려준다.
                 give_focus_back_if_idle(&app);
@@ -412,9 +471,7 @@ pub fn start_hit_test(app: AppHandle) {
                         }
                         _ => false,
                     };
-                if want_ignore != ignoring && win.set_ignore_cursor_events(want_ignore).is_ok() {
-                    ignoring = want_ignore;
-                }
+                set_click_through(&win, want_ignore, &mut ignoring);
 
                 // 히트 영역 밖(바탕화면·다른 앱) 클릭 알림 — 팝업 닫기용.
                 // 창 blur 는 always-on-bottom 창에서 클릭 직후에도 발생해 쓸 수 없다.
@@ -474,7 +531,7 @@ pub fn start_hit_test(app: AppHandle) {
 
 #[cfg(target_os = "windows")]
 fn main_hwnd(app: &AppHandle) -> Option<isize> {
-    let win = app.get_webview_window("main")?;
+    let win = app.get_window("main")?;
     // windows / windows-sys 의 HWND 버전 차이를 피하려고 raw 포인터로만 다룬다.
     win.hwnd().ok().map(|h| h.0 as isize)
 }
@@ -687,6 +744,9 @@ pub fn ui_set_keyboard_wanted(app: AppHandle, active: bool) {
 struct FocusSnapshot {
     /// 대시보드가 키보드를 쓰는 중이다 (입력란·편집 모드·설정 패널·팝업)
     keyboard_wanted: bool,
+    /// 커서가 YouTube 플레이어(자식 웹뷰) 위다 — 그 안의 검색창에 칠 수 있다(`player.rs`).
+    /// 메인 웹뷰는 자식 웹뷰의 포커스를 모르므로 `keyboard_wanted` 로는 알 수 없다.
+    over_player: bool,
     /// 지금 전경이 우리다
     we_are_foreground: bool,
     /// 마우스 버튼이 눌려 있다 (드래그 중)
@@ -726,8 +786,8 @@ enum FocusDecision {
 /// 가만히 두면 IME 표시가 잠깐 어긋날 뿐이지만, 엉뚱한 창을 깨우면 사용자가 보던 화면이 바뀐다.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 fn focus_decision(s: &FocusSnapshot) -> FocusDecision {
-    if s.keyboard_wanted || !s.we_are_foreground {
-        return FocusDecision::Keep; // 쓰는 중이거나, 이미 다른 창으로 옮겨 갔다.
+    if s.keyboard_wanted || s.over_player || !s.we_are_foreground {
+        return FocusDecision::Keep; // 쓰는 중이거나(플레이어 포함), 이미 다른 창으로 옮겨 갔다.
     }
     // 드래그 도중에 전경을 넘기면 활성화가 바뀌며 마우스 캡처가 끊길 수 있다. 놓을 때까지 미룬다.
     if s.button_down {
@@ -779,6 +839,7 @@ fn give_focus_back_if_idle(app: &AppHandle) {
     });
     let snapshot = FocusSnapshot {
         keyboard_wanted: KEYBOARD_WANTED.load(Ordering::Relaxed),
+        over_player: cursor_pos().map(|(x, y)| crate::player::point_over_player(x, y)).unwrap_or(false),
         we_are_foreground: we_are_foreground(app),
         button_down: mouse_held(),
         came_from_desktop: PREV_WAS_DESKTOP.load(Ordering::Relaxed),
@@ -1115,8 +1176,15 @@ unsafe extern "system" fn hold_z_proc(
 ) -> windows_sys::Win32::Foundation::LRESULT {
     use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        SWP_NOZORDER, WINDOWPOS, WM_NCDESTROY, WM_WINDOWPOSCHANGING,
+        SWP_NOZORDER, WINDOWPOS, WM_NCACTIVATE, WM_NCDESTROY, WM_WINDOWPOSCHANGING,
     };
+    if msg == WM_NCACTIVATE {
+        // 활성화가 바뀔 때 기본 처리가 제목 표시줄을 다시 그리지 않게 한다(레이어드 창은 DWM 프레임이 없어
+        // user32 가 옛 모양 제목 표시줄을 직접 그린다). 근본 대책은 `set_click_through` 다.
+        // lParam = -1: 활성 상태는 바꾸되 비클라이언트 영역은 다시 그리지 않는다 (WM_NCACTIVATE 문서).
+        // SAFETY: 서브클래스 프로시저 안에서 다음 프로시저로 넘기는 정해진 호출이다.
+        return unsafe { DefSubclassProc(hwnd, msg, wparam, -1) };
+    }
     if msg == WM_WINDOWPOSCHANGING
         && lparam != 0
         && HOLD_Z.load(Ordering::Relaxed)
@@ -1257,6 +1325,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn click_through_only_flips_its_own_bits() {
+        // Arrange: TRANSPARENT(0x20) | LAYERED(0x80000), 그 밖에 APPWINDOW(0x40000)·NOPARENTNOTIFY(0x10)
+        let bits = 0x20 | 0x8_0000;
+        let others = 0x4_0000 | 0x10;
+        // Act / Assert
+        assert_eq!(click_through_exstyle(others, true, bits), others | bits);
+        assert_eq!(click_through_exstyle(others | bits, false, bits), others);
+        assert_eq!(click_through_exstyle(others | bits, true, bits), others | bits);
+        assert_eq!(click_through_exstyle(others, false, bits), others);
+    }
+
+    #[test]
+    fn main_window_is_never_looked_up_as_a_webview_window() {
+        // Arrange: 플레이어의 자식 웹뷰가 붙으면 웹뷰 창 조회는 None 이 된다
+        let banned = concat!("get_webview", "_window(");
+        let sources = [
+            ("window.rs", include_str!("window.rs")),
+            ("lib.rs", include_str!("lib.rs")),
+            ("player.rs", include_str!("player.rs")),
+        ];
+        // Act
+        let offenders: Vec<&str> = sources.iter().filter(|(_, s)| s.contains(banned)).map(|(n, _)| *n).collect();
+        // Assert
+        assert!(offenders.is_empty(), "메인 창은 get_window 로 찾아야 한다: {offenders:?}");
+    }
+
+    #[test]
     fn opening_a_panel_while_locked_raises_the_window() {
         // Arrange: 잠금(히트 영역 켜짐) 상태에서 톱니를 눌러 설정 패널이 열린다
         let (was, now) = (true, false);
@@ -1360,6 +1455,9 @@ mod tests {
     fn while_the_dashboard_wants_the_keyboard_focus_stays() {
         // 입력란·편집 모드(Esc)·설정 패널·열린 팝업 — 전부 프론트가 하나로 접어 알린다.
         let s = FocusSnapshot { keyboard_wanted: true, ..clicked_a_clock() };
+        assert_eq!(focus_decision(&s), FocusDecision::Keep);
+        // 플레이어(자식 웹뷰) 위를 눌렀다 — 유튜브 검색창에 칠 수 있다
+        let s = FocusSnapshot { over_player: true, ..clicked_a_clock() };
         assert_eq!(focus_decision(&s), FocusDecision::Keep);
     }
 

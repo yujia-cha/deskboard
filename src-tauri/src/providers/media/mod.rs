@@ -39,6 +39,10 @@ static WAKE: (Mutex<()>, Condvar) = (Mutex::new(()), Condvar::new());
 const TICK: Duration = Duration::from_millis(1000);
 /// 이벤트가 몰려 올 때(곡이 바뀌면 서너 개가 한꺼번에 온다) 한 번에 묶어 읽는 간격.
 const MIN_GAP: Duration = Duration::from_millis(100);
+/// 이벤트로 읽는 최소 간격. 타임라인 이벤트를 자주 보내는 앱이 있어도 초당 5번을 넘지 않는다.
+const MIN_INTERVAL: Duration = Duration::from_millis(200);
+/// 재생 중 위치가 예상(직전 위치 + 흐른 시간)에서 이 안이면 "바뀌지 않음" — 보내지 않는다.
+const DRIFT_TOLERANCE_MS: i64 = 400;
 
 /// 다음 주기를 기다리지 말고 바로 읽게 한다 — SMTC 이벤트·위젯 등장·제어 직후.
 pub(crate) fn wake() {
@@ -135,6 +139,7 @@ impl Provider for MediaProvider {
         let spawned = std::thread::Builder::new().name("media".into()).spawn(move || {
             #[cfg(target_os = "windows")]
             let mut reader = smtc::Reader::default();
+            let mut last_read = Instant::now() - TICK;
             loop {
                 let now = sleep_until_tick_or_wake();
                 // 위젯이 없으면 SMTC 이벤트가 와도 읽지 않는다 (이벤트는 첫 위젯 이후 계속 걸려 있다).
@@ -143,9 +148,10 @@ impl Provider for MediaProvider {
                 }
                 // 몰려 오는 이벤트를 한 번에 — 첫 이벤트 직후의 짧은 틈에 나머지가 다 도착한다.
                 if now {
-                    std::thread::sleep(MIN_GAP);
+                    std::thread::sleep(MIN_GAP.max(MIN_INTERVAL.saturating_sub(last_read.elapsed())));
                     POLL_NOW.store(false, Ordering::Relaxed);
                 }
+                last_read = Instant::now();
                 #[cfg(target_os = "windows")]
                 let sessions = match reader.read() {
                     Ok(s) => s,
@@ -168,12 +174,35 @@ impl Provider for MediaProvider {
 /// 바뀌었을 때만 보낸다 — 매초 보내면 위젯 전체가 매초 다시 그려진다.
 fn publish(app: &AppHandle, sessions: Vec<MediaSession>) {
     let Ok(mut last) = LAST.lock() else { return };
-    if *last == sessions {
+    if same_list(&last, &sessions) {
         return;
     }
     *last = sessions.clone();
     drop(last);
     let _ = app.emit("media://update", sessions);
+}
+
+/// 재생 위치만 **흘러간 만큼** 달라졌으면 같은 것으로 본다. 프론트는 옛 값(위치 + 잰 시각)으로도 똑같이
+/// 보간하므로 보낼 이유가 없다 — 타임라인 이벤트를 자주 보내는 앱 때문에 위젯이 계속 다시 그려지지 않게.
+/// 시크·일시정지·곡 변경처럼 예상에서 벗어난 변화는 보낸다.
+pub(crate) fn same_session(old: &MediaSession, new: &MediaSession) -> bool {
+    let rest_equal = MediaSession { position_ms: 0, updated_at_ms: 0, ..old.clone() }
+        == MediaSession { position_ms: 0, updated_at_ms: 0, ..new.clone() };
+    if !rest_equal {
+        return false;
+    }
+    if old.position_ms == new.position_ms && old.updated_at_ms == new.updated_at_ms {
+        return true;
+    }
+    if !new.playing || old.updated_at_ms <= 0 || new.updated_at_ms <= 0 {
+        return false;
+    }
+    let expected = old.position_ms + (new.updated_at_ms - old.updated_at_ms);
+    (expected - new.position_ms).abs() <= DRIFT_TOLERANCE_MS
+}
+
+fn same_list(old: &[MediaSession], new: &[MediaSession]) -> bool {
+    old.len() == new.len() && old.iter().zip(new).all(|(a, b)| same_session(a, b))
 }
 
 /// 위젯이 뜨고 질 때 부른다 (`invokeInOrder`).
@@ -276,6 +305,36 @@ mod tests {
         assert_eq!(datetime_to_unix_ms(ut), 1_609_459_200_000);
         assert_eq!(datetime_to_unix_ms(0), 0);
         assert_eq!(datetime_to_unix_ms(-5), 0);
+    }
+
+    fn playing(pos: i64, at: i64) -> MediaSession {
+        MediaSession { app_id: "chrome.exe".into(), title: "곡".into(), playing: true, position_ms: pos, duration_ms: 200_000, updated_at_ms: at, ..Default::default() }
+    }
+
+    #[test]
+    fn position_that_only_flowed_with_time_is_not_a_change() {
+        // Arrange: 1초 뒤 1초만큼 흘러온 위치
+        let old = playing(30_000, 1_000_000);
+        let new = playing(31_050, 1_001_000);
+        // Act / Assert
+        assert!(same_session(&old, &new));
+    }
+
+    #[test]
+    fn seek_pause_and_other_fields_are_changes() {
+        let old = playing(30_000, 1_000_000);
+        assert!(!same_session(&old, &playing(90_000, 1_001_000)), "시크");
+        assert!(!same_session(&old, &MediaSession { playing: false, ..playing(31_000, 1_001_000) }), "일시정지");
+        assert!(!same_session(&old, &MediaSession { title: "다른 곡".into(), ..playing(31_000, 1_001_000) }), "곡 변경");
+        assert!(!same_session(&old, &playing(31_000, 0)), "잰 시각을 모르면 비교할 수 없다");
+    }
+
+    #[test]
+    fn lists_compare_element_wise() {
+        let a = vec![playing(0, 1_000)];
+        assert!(same_list(&a, &[playing(500, 1_500)]));
+        assert!(!same_list(&a, &[]));
+        assert!(!same_list(&a, &[playing(0, 1_000), playing(0, 1_000)]));
     }
 
     #[test]

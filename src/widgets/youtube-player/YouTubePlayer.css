@@ -1,0 +1,12 @@
+.ytp-frame { width: 100%; height: 100%; border: 0; border-radius: calc(var(--radius) * 0.5); display: block; background: var(--fill); }
+/* 편집 중에는 iframe 이 포인터를 삼키지 않게 — 끌기·크기 조절이 먼저다 */
+.ytp-frame.editing { pointer-events: none; }
+.ytp-form { height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 6px; font-size: var(--fs-label); }
+.ytp-label { font-weight: var(--fw-label); }
+.ytp-row { display: flex; gap: 6px; }
+.ytp-row input { flex: 1; min-width: 0; background: var(--fill); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; color: var(--text); }
+.ytp-row input[aria-invalid="true"] { border-color: var(--danger); }
+.ytp-row button { background: var(--fill-hover); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; min-height: 32px; color: var(--text); }
+.ytp-row button:disabled { opacity: .5; cursor: default; }
+.ytp-hint { font-size: var(--fs-meta); }
+.ytp-error { color: var(--danger); font-size: var(--fs-meta); }

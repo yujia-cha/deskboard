@@ -11,8 +11,9 @@ Windows 바탕화면에 상주하는 개인 위젯 대시보드 (Tauri 2 + React
 | `claude-usage` | `providers/claude_usage` | **구독 한도 %** (5시간 / 주간 전체모델): 위젯 내 OAuth 로그인(`auth.rs`, Claude Code 와 같은 PKCE 흐름·클라이언트 id, 코드 붙여넣기) → 토큰은 `%APPDATA%/com.user.deskboard/claude.dat`(DPAPI) → `api.anthropic.com/api/oauth/usage` 120초 폴링(429 시 5분 백오프) + 트랜스크립트 변경 시 즉시. Claude Code 의 credentials 파일은 건드리지 않음. 로컬 비용 추정(`*.jsonl` 파싱, `resources/pricing.json`)은 옵션 |
 | `calendar` | `providers/calendar` | SQLite (`%APPDATA%/com.user.deskboard/calendar.sqlite`). 조회는 화면 범위와 **겹치는** 일정(`starts_at < to AND ends_at >= from`). 종일 일정의 종료일은 **그날 포함**. 여러 날 일정은 주 단위로 잘린 가로 막대(◂ ▸, 넘치면 +N) — 날짜 계산·줄 배치는 순수 함수 `calendar/span.ts`. 날짜를 끌면 그 기간으로 편집기가 열린다. 저장 시 종료<시작·형식 오류는 백엔드에서도 거부. 삭제는 묻지 않고 되돌리기 토스트. **반복**(매일/매주/매월/매년 + 끝나는 날)은 원본 한 줄만 저장하고 `calendar_list` 가 범위 안 회차로 펼친다(`calendar/recur.rs` — 그 달에 없는 날은 건너뜀). 회차에는 `series_starts_at/ends_at`(원본)이 실려 오고, 회차를 고치거나·끌거나·지우면 **"이 일정만 / 모든 반복"** 을 묻는다 — 이 일정만은 원본의 `repeat_except`(빠진 회차 날짜 목록)에 그날을 더하고 고친 값은 반복 없는 일정으로 떼어 낸다(`calendar_detach`, 한 트랜잭션). 모든 반복은 회차가 원본에서 떨어진 날 수만큼 되돌려 원본을 고친다(`span.ts::toSeries`) — 원본 날짜가 바뀌면 **빠진 회차·끝나는 날도 같은 날 수만큼** 옮긴다(`carrySeriesDates`, 안 그러면 떼어 낸 회차가 되살아나 겹친다). 떼어 낸 회차는 `detached_from` 으로 원본을 가리켜 **원본을 지우면 함께 지워지고**, `calendar_delete` 가 지운 것들을 돌려줘 되돌리기가 그대로 다시 넣는다. 반복 규칙 자체를 바꾸면 묻지 않고 전체에 적용. **알림**은 백엔드 루프(30초, `remind.rs`)가 Windows 토스트로 띄운다 — 종일은 그날 오전 9시 기준, 앱이 꺼져 있던 동안 지난 알림은 울리지 않는다. 막대 몸통을 끌면 이동, 양 끝을 끌면 기간 조절(놓을 때 저장 + 되돌리기). 작게 줄이면(보기: 자동) '다가오는 일정' 목록. 반복·알림 열은 **더하기만** 해서 옛 버전도 그대로 연다 |
 | `spotify` | `providers/spotify` | PKCE 로그인, Web API 5초 폴링(위젯 표시 중에만). 위젯이 막 떴을 때·곡이 끝났을 때(`spotify_poll`)는 주기를 기다리지 않는다 — 진행 시간은 백엔드의 `fetched_at` 을 기준으로 **프론트의 `Progress` 안에서만** 1초마다 보간한다 |
+| `youtube` | `providers/media` | **지금 재생 중**(YouTube·YT Music) — 공식 API 가 없어 Windows 미디어 세션(SMTC)을 읽는다. 로그인·키 불필요. 위젯이 떠 있을 때만 1초마다 읽고 **바뀌었을 때만** `media://update`(세션 **목록**). 어느 세션을 보일지는 프론트의 순수 함수 `youtube/session.ts::pickSession`(재생 중 > YouTube 계열 앱 > 시스템 현재 세션) — 위젯마다 설정이 달라도 된다. **브라우저 탭은 사이트를 알려 주지 않아** "YouTube 만" = YouTube 계열 앱 + 브라우저. 썸네일은 곡이 바뀔 때만 읽어 data URL(512KB 상한). 제어는 `media_control(app_id, toggle/next/previous)` |
+| `youtube-player` | 없음 | 붙여넣은 YouTube/YT Music 링크(동영상·재생목록)를 `youtube-nocookie.com` 임베드로 재생. 링크 해석·임베드 주소는 `youtube-player/url.ts`(id 는 허용 글자만). **로그인 없는 플레이어**라 광고가 나올 수 있고 퍼가기를 막은 영상은 재생 불가. Referer 가 없으면 오류 153 이라 `referrerPolicy=strict-origin-when-cross-origin`. CSP `frame-src` 에 이 호스트 하나만 열었다 |
 | `settings` | 없음 | 톱니바퀴 아이콘만 있는 정사각형(56×56). **클릭 = 설정 열기.** 편집 모드는 설정 "일반" 탭·편집 바 🔒·트레이에서 켜고 끈다(예전엔 톱니가 편집 토글이라 처음 쓰는 사람이 고장으로 여겼다) → `singleton` (항상 1개, 제거 불가, 로드 시 없으면 자동 추가·정사각형이 아니면 기본 크기로 보정) |
-| `wallpaper` | `providers/wallpaper` | 위젯 아님 — 배경화면을 읽어 블러한 스냅샷을 `wallpaper://update` 로 푸시 (카드 뒤 '진짜 반투명' 재료) |
 | `weather` | `providers/weather` | [Open-Meteo](https://open-meteo.com) — **키·가입 불필요**. 위젯이 떠 있을 때만 15분 폴링 — **위치마다 따로** 센다(`weather/places.rs`: 위젯 수·다음 시각). 이벤트에 `lat/lon` 이 실려 와 위젯은 자기 좌표 것만 받는다(`weather/match.ts`). 도시 검색은 `weather_search`(지오코딩, 역시 키 불필요) |
 | `notes` | `providers/notes` | 메모·할 일. SQLite (`notes.sqlite`). 목록은 **위젯 인스턴스마다 독립** — 여러 개 띄워 용도별로 나눠 쓴다. 순서는 손잡이(⠿)를 끌어 바꾼다 — 계산은 `notes/reorder.ts`("어느 항목 **앞**에 둘지"로 말해 완료 항목을 숨겨 둔 목록에서도 숨은 것들이 제자리를 지킨다), 저장은 손을 뗄 때 `notes_reorder` 한 번. **지울 때**(`NotesRemoveFlow`) 보관(기본)/.md 내보내기/그냥 삭제 — 보관은 항목의 `instance_id` 를 `archive:<id>` 로 바꾸고 `archives` 표(가산 변경)에 이름을 남긴다. 되돌리기로 같은 id 가 돌아오면 위젯이 `notes_reclaim` 으로 되찾는다. 내보내기·그냥 삭제는 되돌리기 기회가 지난 뒤에야 `notes_purge`(`archive.ts::afterUndoWindow`). **새로 놓을 때**(`NotesAddFlow`)와 빈 위젯에서 보관본을 불러온다 |
 | `playtime` | `providers/activity` | `playtime` 은 게임(분류 규칙)을 자동으로 세고, 그 밖의 프로그램은 설정의 `extra` 에 등록한 것만 더해 도넛으로 보여준다 — "게임만"과 "앱 전부"로 위젯을 나누면 같은 데이터를 두 번 보게 된다. 앞에 떠 있는 창의 실행 파일 이름만 **2초마다** 확인해 `activity.sqlite` 에 누적 — **창 제목은 저장하지 않는다.** 확인은 자주, 기록은 드물게(30초마다 한 번 flush) — 비싼 것은 Win32 호출이 아니라 SQL 이다. 더하는 값은 **실제로 흐른 시간**(`MAX_TICK` 으로 자름)이고, 전경이 대시보드 자신이거나 읽지 못한 경우(`Foreground::Ours`/`Unknown`)에는 **아무것도 하지 않는다** — 위젯을 클릭했다고 세던 구간을 끊으면 하루가 토막 난다. 입력이 3분 없으면 자리비움으로 보고 세지 않고, 대시보드 자신도 세지 않는다. 분류는 `resources/activity-rules.json` + 사용자 규칙(`rules` 테이블이 우선). **목록에 없는 게임은 기록은 되지만 위젯에서 걸러진다** — 그래서 두 길을 더 뒀다: ① 게임 설치 폴더(`steamapps\common`·`Epic Games`·`Riot Games`·`XboxGames` 등, `rules::looks_like_game_path`)에서 실행된 exe 는 처음 볼 때 `rules` 에 `game` 으로 넣는다(`set_rule_if_absent` — seed 와 사용자 선택이 우선, **경로는 판단에만 쓰고 저장하지 않는다**), ② "셀 프로그램 고르기"의 🎮 버튼(`activity_set_category`). `extra` 는 사람 이름("VS Code")도 받는다(`parseExtras` 가 exe 이름으로 바꾼다) |
@@ -83,11 +84,13 @@ npm run tauri build    # NSIS 설치 파일 → src-tauri/target/release/bundle/
   모양은 `<html>` 의 세 속성이 결정한다 (`settings.ts::applyTheme`):
   `data-theme-mode`(translucent|solid) · `data-palette`(dark|light, 설정의 `auto` 는 OS 테마 추종) ·
   `data-card-style`(glass|minimal|borderless|none).
-  카드 불투명도·블러 강도·모서리 반경·**테두리 진하기·두께**는 설정 슬라이더 →
+  카드 불투명도·모서리 반경·**테두리 진하기·두께·색**은 설정 슬라이더 →
   `--surface-alpha`/`--radius`/`--border-k`/`--border-w`. `--border-k`(0~1)는 팔레트별 기준
   알파에 섞여 `--border` 와 `--card-highlight` 를 함께 진하게 한다 — 기본 0.65 로, 배경화면
   위에서 카드 경계가 묻히지 않는 값이다. 두께(`--border-w`, 1~6px)는 **따로 둔다** —
   얇고 진한 선과 두껍고 은은한 선은 다른 모양이다.
+  테두리 **색**(`borderColor`: auto/accent/#hex, `core/borderColor.ts`)은 카드 테두리(`--card-border-color`)만 바꾸고
+  버튼·입력란이 쓰는 `--border` 는 그대로 둔다. 진하기는 고른 색에도 적용된다(25~100% 로 섞음).
 - 창은 선택 모니터의 작업영역(`GetMonitorInfoW.rcWork`) 전체를 덮는다 (`window.rs::fit_to_work_area`, 2초마다 변화 감지). 위젯 좌표 = 작업영역 좌표.
 - **z-order 는 불변식 하나로 관리한다 — 바탕화면 바로 위, 나머지 앱 아래**
   (`window.rs::enforce_z_order`). Win+D 가 Progman 을 끌어올리면 다시 그 위로 돌아간다.
@@ -120,6 +123,9 @@ npm run tauri build    # NSIS 설치 파일 → src-tauri/target/release/bundle/
     `WM_WINDOWPOSCHANGING` 으로 오므로, 거기서 `SWP_NOZORDER` 를 붙인다 (`window.rs::hold_z_proc`,
     `SetWindowSubclass`). **활성화·포커스·IME 는 그대로이고 올라가는 것만 빠진다.** 잠금 상태
     (히트 영역 켜짐)에서만 막고, 우리 자신의 교정(`enforce_z_order`)은 `OWN_Z_MOVE` 로 통과시킨다.
+  - **그래서 패널·다이얼로그·편집 모드가 열릴 때는 직접 올린다** (`set_hit_regions` 의 켜짐→꺼짐 전이,
+    `z_on_hit_change` → `raise_for_modal`, 닫히면 `lower_to_desktop`). 클릭 순간엔 아직 잠금이라 위 차단에
+    걸려 창이 바닥에 남고, 화면 가운데의 설정 패널이 앱 창 뒤에 숨었다 — 0.4.4 의 "톱니가 안 눌린다".
   탈락한 시도들은 `window.rs` 의 "Win+D 에서 살아남기" 머리말에 실측과 함께 남겨 두었다 —
   `WS_MINIMIZEBOX` 제거(이미 적용돼 있어 무의미) · topmost(이 창에서 `WS_EX_TOPMOST` 가 안 켜짐) ·
   `SetParent`(자식 창은 DWM 알파 합성을 못 받아 아이콘이 사라짐) ·
@@ -186,7 +192,7 @@ npm run tauri build    # NSIS 설치 파일 → src-tauri/target/release/bundle/
 - **위젯 삭제는 `requestRemove`** 로 부른다 (`removeWidget` 직접 호출 금지). 위젯은 `WidgetDefinition` 에
   `removeFlow`(지우기 전 단계: 보관·내보내기)와 `addFlow`(추가 직후 단계: 폴더 연결/새로 만들기)를 둘 수 있다.
   되돌리기는 **같은 id** 로 되살리므로 그 위젯의 데이터(메모·폴더)가 이어진다.
-- **CSP 가 켜져 있다** (`tauri.conf.json`). 이미지는 `self`·`data:`·`blob:`·Spotify CDN 만. 새 외부 이미지 호스트는
+- **CSP 가 켜져 있다** (`tauri.conf.json`). 이미지는 `self`·`data:`·`blob:`·Spotify CDN 만. iframe(`frame-src`)은 `https://www.youtube-nocookie.com` 만. 새 외부 이미지 호스트는
   `img-src` 에 더한다. 개발 실행(`devCsp: null`)에는 걸리지 않으므로 **CSP 문제는 설치본에서만 보인다** —
   외부 자원을 더했으면 `npm run tauri build` 결과로 확인한다. `style-src` 에는 Tauri 의 nonce 주입을 끈다
   (`dangerousDisableAssetCspModification`) — nonce 가 있으면 `'unsafe-inline'` 이 무시된다.
@@ -209,23 +215,14 @@ npm run tauri build    # NSIS 설치 파일 → src-tauri/target/release/bundle/
 - CPU 온도는 Windows 사용자 모드에서 직접 읽을 수 없다 → LibreHardwareMonitor 를 실행(웹서버 8085 켬)해야 표시된다.
 - Spotify 재생 제어는 Premium 계정만. 푸시 API 가 없어 5초 폴링.
 - 반투명은 기본적으로 카드 표면의 알파값(`--surface-alpha`)일 뿐이다.
-- **배경화면 블러는 기본 켜짐**(`blurStrength: 3`). `providers/wallpaper` 가 블러한 스냅샷을
-  만들고, 각 카드가 자기 위치만큼 밀어 깐다 (`WidgetFrame.css` 의 `.widget::before`).
-  얻는 방법이 둘이다:
-  - **캡처**(기본): 아이콘을 품은 `Progman`/`WorkerW` 를 `PrintWindow(PW_RENDERFULLCONTENT)`.
-    Wallpaper Engine 같은 라이브 배경화면은 **파일을 바꾸지 않고** 이 창에 직접 그리므로
-    `SPI_GETDESKWALLPAPER` 로는 엉뚱한 옛 이미지가 나온다. 캡처하면 배치 계산도 필요 없다.
-  - **파일**(폴백, 30초): 캡처가 비어 있으면(`looks_blank`) 배경화면 파일을 읽고
-    `WallpaperStyle` 레지스트리에 맞춰 채우기/맞춤/늘이기/가운데/바둑판을 계산한다.
-  `Wallpaper.source` 가 어느 쪽인지 알려주고 설정 패널이 표시한다.
-  처음 구현은 상시 CPU 를 0.94% → 6.35% 로 올려 기본이 꺼짐이었다. 기본으로 켤 수 있게 된 것은
-  셋을 고친 뒤다 (`providers/wallpaper/mod.rs` 머리말에 자세히):
-  **① GDI 안에서 자르고 줄여 받는다**(`capture_monitor` 의 `StretchBlt` — CPU 로 넘어오는
-  픽셀이 200만 → 6만), **② 지문이 같으면 블러도 인코딩도 emit 도 건너뛴다**,
-  **③ 주기를 결과에 맞춘다**(움직이면 2초, 3번 연속 그대로면 10초),
-  **④ 카드가 안 보이면 아예 찍지 않는다**(`dashboard_visible` — 창이 숨겨졌거나 전경 창이
-  모니터를 통째로 덮은 전체화면 게임·영상. 남은 비용인 `PrintWindow` 까지 0 이 된다).
-  고친 뒤 실측(release, 1920x1080, 60초씩): **끔 1.46% vs 켬 1.95%** — 블러가 더하는 비용이
-  5.4%p 에서 0.5%p 로 줄어 기본값을 켜짐으로 돌렸다.
-  끄면 `wallpaper_set_active(false)` 로 캡처 루프까지 멈춘다.
-  **남은 비용은 `PrintWindow` 자체다** — 바탕화면을 다시 그리게 하는 일이라 피할 수 없다.
+- **배경화면 블러는 없다** (0.5.0 에서 제거). 예전엔 `providers/wallpaper` 가 바탕화면을
+  `PrintWindow` 로 찍어 블러한 스냅샷을 카드 뒤에 깔았는데, 스냅샷이라 라이브 배경화면
+  (Wallpaper Engine 등)을 2~10초 늦게 따라가 카드만 딴 그림을 보였다. 대안을 검토하고 접었다:
+  - **아크릴**(`SetWindowCompositionAttribute`/`window-vibrancy`)은 **창 전체**에 걸린다 —
+    우리 창은 작업영역 전체라 바탕화면 전체가 뿌옇게 된다. 카드 모양으로 자르려면
+    `SetWindowRgn` 인데, 영역은 안티앨리어싱이 없어 둥근 모서리가 계단지고 위젯 이동·팝업마다
+    다시 깎아야 한다. 비공개 API 이고 Win10/11 초기 빌드에서 이동·크기 조절 시 느리다고 알려져 있다.
+  - **Mica** 는 배경화면 *파일*의 색만 우려낸다 — 라이브 배경화면을 따라가지 않는다.
+  - 스냅샷 주기를 줄이면 상시 CPU 가 다시 오른다(처음 구현이 6.35%).
+  그래서 카드는 반투명 표면(`--surface-alpha`)만 그리고 뒤의 바탕화면이 그대로 비친다.
+  옛 저장값의 `blurStrength` 는 `settings.ts::persistedFrom` 이 버린다(`REMOVED_KEYS`).

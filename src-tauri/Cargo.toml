@@ -47,16 +47,12 @@ log = "0.4"
 env_logger = "0.11"
 url = "2"
 png = "0.17"
-# 배경화면은 대개 jpg 다 — png crate 만으로는 못 읽는다.
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "bmp"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
 windows-sys = { version = "0.60", features = [
   "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi",
   "Win32_UI_Input_KeyboardAndMouse",
-  # PrintWindow 는 (역사적인 이유로) Storage::Xps 아래에 있다 — 바탕화면 캡처에 쓴다
-  "Win32_Storage_Xps",
   # GetTickCount — 마지막 입력 이후 흐른 시간(자리 비움 판정)에 쓴다
   "Win32_System_SystemInformation",
   # DPAPI — 토큰을 현재 Windows 계정으로만 풀 수 있게 묶어 저장한다
@@ -71,6 +67,8 @@ windows-sys = { version = "0.60", features = [
   "Win32_UI_Shell",
 ] }
 windows = { version = "0.58", features = [
+  # 지금 재생 중 위젯 — 시스템 미디어 세션(SMTC) 읽기·제어, 썸네일 스트림
+  "Media_Control", "Foundation_Collections", "Storage_Streams",
   "Win32_UI_Shell",
   "Win32_System_Com",
   "Win32_Graphics_Gdi",

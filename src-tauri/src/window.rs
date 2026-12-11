@@ -199,14 +199,104 @@ pub struct HitState {
 pub struct HitRegions(pub Mutex<HitState>);
 
 #[tauri::command]
-pub fn set_hit_regions(state: tauri::State<'_, HitRegions>, rects: Vec<HitRect>, enabled: bool) {
-    if let Ok(mut s) = state.0.lock() {
-        s.rects = rects;
-        s.enabled = enabled;
-    }
+pub fn set_hit_regions(app: AppHandle, state: tauri::State<'_, HitRegions>, rects: Vec<HitRect>, enabled: bool) {
+    let was = match state.0.lock() {
+        Ok(mut s) => {
+            let was = s.enabled;
+            s.rects = rects;
+            s.enabled = enabled;
+            was
+        }
+        Err(_) => return,
+    };
     // 히트 영역이 켜져 있다 = 잠금 상태이고 설정 패널도 닫혀 있다. 이때만 z 상승을 막는다.
     #[cfg(target_os = "windows")]
-    HOLD_Z.store(enabled, Ordering::Relaxed);
+    {
+        HOLD_Z.store(enabled, Ordering::Relaxed);
+        match z_on_hit_change(was, enabled) {
+            ZOnHitChange::Raise => raise_for_modal(&app),
+            ZOnHitChange::Lower => lower_to_desktop(&app),
+            ZOnHitChange::Stay => {}
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = (app, was);
+}
+
+/// 히트 영역이 켜지고 꺼질 때 z 를 어떻게 할지.
+///
+/// **왜 필요한가.** 잠금 상태에서는 위젯을 눌러도 창이 앱 위로 올라오지 않는다(`hold_z_proc`).
+/// 그런데 톱니를 누르면 그 상태 그대로 설정 패널이 **화면 가운데**에 열린다 — 가운데를 앱 창이
+/// 덮고 있으면 패널이 그 뒤에 숨어 "톱니가 안 눌린다" 가 된다. 트레이의 "설정..." 도 같다.
+/// 그래서 패널·다이얼로그·편집 모드가 시작될 때(켜짐 → 꺼짐) 한 번 올리고,
+/// 끝날 때(꺼짐 → 켜짐) 바탕화면 바로 위로 돌려놓는다.
+///
+/// 같은 값이 다시 와도(위젯을 옮길 때마다 불린다) 아무것도 하지 않는다 — 전이에서만 움직인다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+enum ZOnHitChange {
+    Raise,
+    Lower,
+    Stay,
+}
+
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn z_on_hit_change(was_enabled: bool, enabled: bool) -> ZOnHitChange {
+    match (was_enabled, enabled) {
+        (true, false) => ZOnHitChange::Raise,
+        (false, true) => ZOnHitChange::Lower,
+        _ => ZOnHitChange::Stay,
+    }
+}
+
+/// 설정 패널·다이얼로그가 보이도록 창을 일반 밴드 맨 위로 올리고 전경으로 삼는다.
+///
+/// 전경도 함께 가져온다 — 그래야 Esc 가 패널에 닿고, `enforce_z_order` 가 "사용자가 쓰는 중"
+/// 으로 보고 다시 내리지 않는다. 트레이 메뉴에서 연 경우에도 우리 프로세스가 마지막 입력을
+/// 받았으므로 `SetForegroundWindow` 가 허용된다.
+#[cfg(target_os = "windows")]
+fn raise_for_modal(app: &AppHandle) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, SetForegroundWindow, SetWindowPos, HWND_TOP, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_NOSIZE,
+    };
+    let Some(me) = main_hwnd(app) else { return };
+    OWN_Z_MOVE.store(true, Ordering::Relaxed);
+    // SAFETY: me 는 살아 있는 메인 창이다.
+    unsafe {
+        SetWindowPos(me as _, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        if GetForegroundWindow() as isize != me {
+            SetForegroundWindow(me as _);
+        }
+    }
+    OWN_Z_MOVE.store(false, Ordering::Relaxed);
+}
+
+/// 잠금으로 돌아왔다 — 바탕화면 바로 위로 내린다.
+///
+/// `enforce_z_order` 는 전경이 우리면 손대지 않으므로, 패널을 닫은 뒤 바탕화면에서 왔던
+/// 사용자(돌려줄 창이 없다)에게는 투명 창이 앱들 위에 남는다. 그래서 여기서 직접 내린다.
+#[cfg(target_os = "windows")]
+fn lower_to_desktop(app: &AppHandle) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetWindow, SetWindowPos, GW_HWNDPREV, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    };
+    let Some(me) = main_hwnd(app) else { return };
+    let z = scan_z(me);
+    if z.desktop == 0 {
+        return; // 바탕화면을 못 찾는 셸 — 루프의 백오프에 맡긴다.
+    }
+    // SAFETY: z.desktop 은 방금 열거에서 얻은 살아 있는 창이다.
+    let above_desktop = unsafe { GetWindow(z.desktop as _, GW_HWNDPREV) };
+    if above_desktop as isize == me {
+        return; // 이미 제자리
+    }
+    OWN_Z_MOVE.store(true, Ordering::Relaxed);
+    // SAFETY: me 는 살아 있는 창이고, above_desktop 은 유효한 핸들이거나 null(HWND_TOP)이다.
+    unsafe {
+        SetWindowPos(me as _, above_desktop, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+    };
+    OWN_Z_MOVE.store(false, Ordering::Relaxed);
 }
 
 #[cfg(target_os = "windows")]
@@ -1000,7 +1090,8 @@ fn cloaked(h: isize) -> u32 {
 // **활성화·포커스·IME 는 그대로 일어나고 올라가는 것만 빠진다** — 탈락한 시도들
 // (`WS_EX_NOACTIVATE`, 소유자 지정)이 깨뜨린 것이 바로 그 활성화 경로였다.
 //
-// 막는 것은 잠금 상태(히트 영역 켜짐)일 때뿐이다. 편집 모드·설정 패널에서는 지금처럼 올라온다.
+// 막는 것은 잠금 상태(히트 영역 켜짐)일 때뿐이다. 편집 모드·설정 패널·다이얼로그는 이미 활성화된
+// 뒤에 열리므로 클릭이 올려 주지 않는다 — 열리는 순간 `set_hit_regions` 가 직접 올린다(`raise_for_modal`).
 // 우리가 직접 옮기는 호출(`enforce_z_order`)은 `OWN_Z_MOVE` 로 표시해 통과시킨다.
 
 /// 잠금 상태라 활성화에 딸려 오는 z 상승을 막는다 (`set_hit_regions` 의 `enabled`).
@@ -1164,6 +1255,29 @@ pub fn watch_foreground(_app: &AppHandle) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opening_a_panel_while_locked_raises_the_window() {
+        // Arrange: 잠금(히트 영역 켜짐) 상태에서 톱니를 눌러 설정 패널이 열린다
+        let (was, now) = (true, false);
+        // Act
+        let action = z_on_hit_change(was, now);
+        // Assert: 앱 창 뒤에 숨지 않도록 올린다 (0.4.4 "톱니가 안 눌린다" 회귀)
+        assert_eq!(action, ZOnHitChange::Raise);
+    }
+
+    #[test]
+    fn closing_the_panel_lowers_back_to_the_desktop() {
+        let action = z_on_hit_change(false, true);
+        assert_eq!(action, ZOnHitChange::Lower);
+    }
+
+    #[test]
+    fn repeated_updates_with_the_same_state_do_not_move_the_window() {
+        // 위젯을 옮길 때마다 같은 값으로 다시 불린다 — 그때마다 올리면 편집 중 깜빡인다
+        assert_eq!(z_on_hit_change(true, true), ZOnHitChange::Stay);
+        assert_eq!(z_on_hit_change(false, false), ZOnHitChange::Stay);
+    }
 
     fn rect(x: f64, y: f64, w: f64, h: f64) -> HitRect {
         HitRect { x, y, w, h }

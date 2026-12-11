@@ -35,6 +35,38 @@ function Slider({ label, value, min, max, step, suffix = "", title, onChange }: 
   );
 }
 
+/**
+ * 카드 테두리 색 — 기본(팔레트) / 강조색 / 직접 고르기.
+ * 테두리가 없는 카드 스타일(보더리스·카드 없음)에서는 바꿔도 보이지 않으므로 이유를 함께 보여 준다.
+ */
+function BorderColorRow() {
+  const color = useSettings((s) => s.borderColor);
+  const accent = useSettings((s) => s.accent);
+  const cardStyle = useSettings((s) => s.cardStyle);
+  const setBorderColor = useSettings((s) => s.setBorderColor);
+  const custom = color !== "auto" && color !== "accent";
+  const noBorder = cardStyle === "borderless" || cardStyle === "none";
+  return (
+    <>
+      <div className="row" role="group" aria-label="테두리 색"><span>테두리 색</span>
+        <span className="preset-row">
+          <button aria-pressed={color === "auto"} className={color === "auto" ? "on" : ""}
+            onClick={() => setBorderColor("auto")} title="팔레트에 맞춘 흰색/검은색 테두리">기본</button>
+          <button aria-pressed={color === "accent"} className={color === "accent" ? "on" : ""}
+            onClick={() => setBorderColor("accent")} title="강조색을 바꾸면 함께 바뀝니다">강조색</button>
+          <input type="color" aria-label="테두리 색 직접 고르기" title="직접 고르기"
+            className={custom ? "on" : ""}
+            value={custom ? color : accent}
+            onChange={(e) => setBorderColor(e.target.value as `#${string}`)} />
+        </span>
+      </div>
+      {noBorder && color !== "auto" && (
+        <div className="dim field-note">지금 카드 스타일에는 테두리가 없어 색이 보이지 않습니다 — 글래스나 미니멀로 바꾸세요.</div>
+      )}
+    </>
+  );
+}
+
 const SIZE_PRESETS = [{ label: "작게", k: 0.75 }, { label: "기본", k: 1 }, { label: "크게", k: 1.4 }, { label: "아주 크게", k: 1.8 }];
 
 type TabId = "look" | "widgets" | "general" | "update";
@@ -170,22 +202,9 @@ function LookTab() {
       </label>
       <Slider label="카드 불투명도" value={s.surfaceOpacity} min={10} max={100} step={2}
         suffix="%" onChange={s.setSurfaceOpacity} />
-      <Slider label="배경 블러" value={s.blurStrength} min={0} max={6} step={1}
-        title="카드 뒤에 배경화면을 블러해서 깝니다. 0 이면 단색 표면만 쓰고 캡처도 하지 않습니다."
-        suffix={s.blurStrength === 0 ? " (끔)" : ""} onChange={s.setBlurStrength} />
-      <div className="dim field-note">
-        {s.blurStrength === 0
-          ? "꺼져 있습니다 — 화면을 캡처하지 않고 카드는 단색/반투명 표면만 씁니다."
-          : s.wallpaperError
-            ? `배경 블러: ${s.wallpaperError}`
-            : s.wallpaperSource === "capture"
-              ? "배경 블러: 화면 캡처 — 라이브 배경화면도 따라갑니다 (움직이면 2초, 멈춰 있으면 10초마다 확인)"
-              : s.wallpaperSource === "file"
-                ? "배경 블러: 배경화면 파일 (30초마다) — 화면 캡처가 막혀 있습니다"
-                : "배경 블러: 준비 중…"}
-      </div>
       <Slider label="모서리 반경" value={s.cornerRadius} min={0} max={32} step={2}
         suffix="px" onChange={s.setCornerRadius} />
+      <BorderColorRow />
       <Slider label="테두리 두께" value={s.borderWidth} min={1} max={6} step={1}
         title="카드 경계선의 두께. 진하기와 따로 조절합니다."
         suffix="px" onChange={s.setBorderWidth} />

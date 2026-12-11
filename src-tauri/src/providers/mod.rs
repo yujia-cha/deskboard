@@ -11,13 +11,13 @@ pub mod activity;
 pub mod calendar;
 pub mod claude_usage;
 pub mod folders;
+pub mod media;
 pub mod github;
 pub mod notes;
 pub mod oauth;
 pub mod secrets;
 pub mod spotify;
 pub mod sysmon;
-pub mod wallpaper;
 pub mod weather;
 
 use tauri::AppHandle;
@@ -54,8 +54,8 @@ pub fn all() -> Vec<Box<dyn Provider>> {
         Box::new(calendar::CalendarProvider),
         Box::new(spotify::SpotifyProvider),
         Box::new(folders::FoldersProvider),
-        Box::new(wallpaper::WallpaperProvider),
         Box::new(weather::WeatherProvider),
+        Box::new(media::MediaProvider),
         Box::new(notes::NotesProvider),
         Box::new(activity::ActivityProvider),
         Box::new(github::GithubProvider),

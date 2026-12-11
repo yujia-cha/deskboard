@@ -19,6 +19,8 @@
 .settings .preset-row { display: flex; gap: 4px; }
 .settings .preset-row button { background: var(--fill); border: 1px solid var(--border); border-radius: 8px; padding: 3px 8px; font-size: var(--fs-meta); }
 .settings .preset-row button:hover { border-color: var(--accent); }
+.settings .preset-row button.on { border-color: var(--accent); background: var(--fill-active); color: var(--text); }
+.settings .preset-row input[type="color"].on { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 4px; }
 .settings .pair { display: inline-flex; align-items: center; gap: 4px; }
 /* 값 옆에 붙는 작은 동작 버튼 (업데이트 확인, 전역 색 사용, 찾아보기 …) */
 .settings .pair button {

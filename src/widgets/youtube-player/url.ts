@@ -60,13 +60,6 @@ export function startPage(input: string): string {
   return `${HOME}playlist?list=${ref.listId}`;
 }
 
-/** 화면 모드: 자동이면 폭이 좁을 때 모바일 화면(m.youtube.com). */
-export type ViewMode = "auto" | "mobile" | "desktop";
-export const MOBILE_BELOW_PX = 560;
-export function isMobileView(mode: ViewMode, width: number): boolean {
-  return mode === "mobile" || (mode !== "desktop" && width < MOBILE_BELOW_PX);
-}
-
 /** 두 사각형이 겹치는가 (닿기만 하면 겹치지 않음) — 팝업이 플레이어를 덮는지 본다. */
 export interface Box { x: number; y: number; w: number; h: number }
 export function overlaps(a: Box, b: Box): boolean {

@@ -110,6 +110,7 @@ pub fn run() {
             player::player_hide,
             player::player_close,
             player::player_nav,
+            player::player_volume,
             providers::weather::weather_search,
             providers::notes::notes_list,
             providers::notes::notes_upsert,

@@ -11,11 +11,8 @@ export const youtubePlayerWidget: WidgetDefinition<YouTubePlayerSettings> = {
   minSize: { w: 260, h: 200 },
   settingsSchema: [
     { key: "url", label: "시작 페이지 (동영상·재생목록 링크, 비우면 홈)", type: "text", default: "", placeholder: "https://www.youtube.com/watch?v=…" },
-    { key: "view", label: "화면", type: "select", default: "auto", options: [
-      { value: "auto", label: "자동 (좁으면 모바일 화면)" },
-      { value: "mobile", label: "모바일 (m.youtube.com)" },
-      { value: "desktop", label: "PC" },
-    ] },
-    { key: "note", type: "note", label: "유튜브·구글 주소만 열고, 다른 링크는 기본 브라우저로 열어요. 편집 모드나 설정 창이 열려 있는 동안에는 화면을 잠시 숨겨요." },
+    { key: "volume", label: "소리 크기", type: "number", default: 100, min: 0, max: 100, step: 5 },
+    { key: "muted", label: "음소거", type: "boolean", default: false },
+    { key: "note", type: "note", label: "유튜브·구글 주소만 열고, 다른 링크는 기본 브라우저로 열어요. 편집 모드나 설정 창이 열려 있는 동안에는 화면을 잠시 숨겨요. 소리는 위젯 위쪽 막대로 조절하고, 다음 영상에도 그대로 이어져요." },
   ],
 };

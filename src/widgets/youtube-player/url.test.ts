@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HOME, MOBILE_BELOW_PX, overlaps, parseYouTube, startPage, isMobileView } from "./url";
+import { HOME, overlaps, parseYouTube, startPage } from "./url";
 
 describe("parseYouTube", () => {
   it("reads the common link shapes", () => {
@@ -43,15 +43,6 @@ describe("startPage", () => {
       .toBe("https://www.youtube.com/playlist?list=PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG");
     expect(startPage("")).toBe(HOME);
     expect(startPage("https://evil.com/watch?v=dQw4w9WgXcQ")).toBe(HOME);
-  });
-});
-
-describe("isMobileView", () => {
-  it("switches to the mobile site below the threshold only in auto mode", () => {
-    expect(isMobileView("auto", MOBILE_BELOW_PX - 1)).toBe(true);
-    expect(isMobileView("auto", MOBILE_BELOW_PX)).toBe(false);
-    expect(isMobileView("desktop", 200)).toBe(false);
-    expect(isMobileView("mobile", 2000)).toBe(true);
   });
 });
 

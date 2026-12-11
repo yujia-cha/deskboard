@@ -1122,8 +1122,21 @@ unsafe extern "system" fn hold_z_proc(
 ) -> windows_sys::Win32::Foundation::LRESULT {
     use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        SWP_NOZORDER, WINDOWPOS, WM_NCDESTROY, WM_WINDOWPOSCHANGING,
+        SWP_NOZORDER, WINDOWPOS, WM_NCACTIVATE, WM_NCDESTROY, WM_NCPAINT, WM_WINDOWPOSCHANGING,
     };
+    // **비클라이언트 영역(제목 표시줄)을 그리지 않는다.** 창은 테두리가 없지만 tao 는 스타일을 다시 쓸 때마다
+    // (`set_ignore_cursor_events` — 커서가 위젯을 드나들 때마다) `WS_CAPTION` 을 넣고 `SWP_FRAMECHANGED` 를
+    // 보내며, 활성화 변화(`WM_NCACTIVATE`)는 기본 처리로 넘긴다. 레이어드 창에는 DWM 프레임이 없어 user32 가
+    // 옛 모양 제목 표시줄을 직접 그리는데, 웹뷰가 덮어 그릴 때까지 한순간 보였다 — 0.5.1-rc.2 의 "위젯을 누르면
+    // 창 윗부분이 잠깐 보인다". 우리 창의 비클라이언트 영역은 0 이라 그릴 것이 없다.
+    if msg == WM_NCPAINT {
+        return 0;
+    }
+    if msg == WM_NCACTIVATE {
+        // lParam = -1: 활성 상태는 바꾸되 비클라이언트 영역은 다시 그리지 않는다 (WM_NCACTIVATE 문서).
+        // SAFETY: 서브클래스 프로시저 안에서 다음 프로시저로 넘기는 정해진 호출이다.
+        return unsafe { DefSubclassProc(hwnd, msg, wparam, -1) };
+    }
     if msg == WM_WINDOWPOSCHANGING
         && lparam != 0
         && HOLD_Z.load(Ordering::Relaxed)

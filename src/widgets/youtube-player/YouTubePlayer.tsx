@@ -3,14 +3,18 @@ import { invoke } from "@tauri-apps/api/core";
 import { useOpenModals } from "../../core/modal";
 import { useSettings } from "../../core/settings";
 import type { WidgetProps } from "../types";
-import { isMobileView, overlaps, startPage, type ViewMode } from "./url";
+import { overlaps, startPage } from "./url";
+import { clampVolume, VOLUME_STEP, volumeIcon, wheelVolume } from "./volume";
 import "./YouTubePlayer.css";
 
 export interface YouTubePlayerSettings extends Record<string, unknown> {
   /** 시작 페이지 링크(비우면 홈). 0.5.0 의 "재생할 링크" 를 그대로 받는다. */
   url: string;
-  view: ViewMode;
+  /** 소리 크기 0~100 — 위젯 도구 줄에서 바꾼다. 다음 영상·다시 켰을 때도 이 값으로 건다. */
+  volume: number;
+  muted: boolean;
 }
+
 
 type NavAction = "back" | "forward" | "reload" | "home" | "external";
 
@@ -21,16 +25,18 @@ type NavAction = "back" | "forward" | "reload" | "home" | "external";
  * 놓을 자리(`.ytp-view`)를 비워 두고 위치를 알려 줄 뿐이다. 네이티브 창은 HTML 위에 그려져
  * 겹치는 팝업·다이얼로그를 가리므로, 그런 동안에는 숨기고 자리표시를 보인다.
  */
-export function YouTubePlayer({ instanceId, settings, editing, size }: WidgetProps<YouTubePlayerSettings>) {
+export function YouTubePlayer({ instanceId, settings, editing }: WidgetProps<YouTubePlayerSettings>) {
   const view = useRef<HTMLDivElement>(null);
   const settingsOpen = useSettings((s) => s.settingsOpen);
   const overlayRects = useSettings((s) => s.overlayRects);
   const box = useSettings((s) => s.instances.find((i) => i.id === instanceId));
   const modals = useOpenModals();
+  const updateWidgetSettings = useSettings((s) => s.updateWidgetSettings);
   const [error, setError] = useState<string | null>(null);
 
   const start = startPage(settings.url ?? "");
-  const mobile = isMobileView(settings.view ?? "auto", size.w);
+  const level = clampVolume(settings.volume);
+  const muted = settings.muted === true;
   const covered = !!box && Object.values(overlayRects).some((r) => overlaps(r, box));
   const hidden = editing || settingsOpen || modals > 0 || covered;
   const reason = editing ? "편집 중에는 화면을 잠시 숨겨요"
@@ -65,8 +71,28 @@ export function YouTubePlayer({ instanceId, settings, editing, size }: WidgetPro
     const b = bounds();
     if (!b) return;
     setError(null);
-    send("player_show", { url: start, bounds: b, mobile });
-  }, [hidden, mobile, start, instanceId, box?.x, box?.y, box?.w, box?.h]);
+    send("player_show", { url: start, bounds: b, volume: { level, muted } });
+    // 소리는 아래 effect 가 따로 보낸다 — 바꿀 때마다 자리를 다시 보낼 이유는 없다.
+  }, [hidden, start, instanceId, box?.x, box?.y, box?.w, box?.h]);
+
+  // 소리 크기. 첫 값은 player_show 가 실어 가므로 바뀔 때만 보낸다.
+  const sentVolume = useRef({ level, muted });
+  useEffect(() => {
+    if (sentVolume.current.level === level && sentVolume.current.muted === muted) return;
+    sentVolume.current = { level, muted };
+    send("player_volume", { volume: { level, muted } });
+  }, [level, muted, instanceId]);
+
+  const setVolume = (next: number) => {
+    const v = clampVolume(next);
+    // 막대를 움직이면 음소거는 풀린다(0 으로 내리면 그 자체로 소리가 없다).
+    updateWidgetSettings(instanceId, { volume: v, muted: false });
+  };
+  const toggleMute = () => {
+    // 0 에서는 음소거를 풀어도 들리지 않으므로 절반으로 되살린다.
+    if (level === 0) updateWidgetSettings(instanceId, { volume: 50, muted: false });
+    else updateWidgetSettings(instanceId, { muted: !muted });
+  };
 
   // 크기 조절·배율·창 크기 변화 — 자리만 다시 알린다.
   useEffect(() => {
@@ -94,7 +120,18 @@ export function YouTubePlayer({ instanceId, settings, editing, size }: WidgetPro
         <button onClick={() => nav("forward")} title="앞으로" aria-label="앞으로">→</button>
         <button onClick={() => nav("reload")} title="새로고침" aria-label="새로고침">↻</button>
         <button onClick={() => nav("home")} title="YouTube 홈" aria-label="YouTube 홈">⌂</button>
-        <span className="ytp-brand dim"><span className="ytp-logo" aria-hidden>▶</span>YouTube</span>
+        <span className="ytp-volume" onWheel={(e) => setVolume(wheelVolume(level, e.deltaY))}>
+          <button onClick={toggleMute} title={muted ? "음소거 해제" : "음소거"} aria-label={muted ? "음소거 해제" : "음소거"} aria-pressed={muted}>
+            {volumeIcon(level, muted)}
+          </button>
+          <input
+            type="range" min={0} max={100} step={VOLUME_STEP} value={muted ? 0 : level}
+            onChange={(e) => setVolume(Number(e.currentTarget.value))}
+            aria-label="소리 크기" aria-valuetext={muted ? "음소거" : `${level}`}
+          />
+          <span className="ytp-volume-num ytp-roomy dim" aria-hidden>{muted ? 0 : level}</span>
+        </span>
+        <span className="ytp-brand dim"><span className="ytp-logo" aria-hidden>▶</span><span className="ytp-roomy">YouTube</span></span>
         <button onClick={() => nav("external")} title="기본 브라우저에서 열기" aria-label="기본 브라우저에서 열기">↗</button>
       </div>
       <div className="ytp-view" ref={view}>

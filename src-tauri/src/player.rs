@@ -17,26 +17,23 @@ use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
-use tauri::webview::NewWindowResponse;
+use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Runtime, Url, Webview, WebviewBuilder, WebviewUrl};
 use tauri_plugin_opener::OpenerExt;
 
 const LABEL_PREFIX: &str = "ytp-";
 pub const HOME: &str = "https://www.youtube.com/";
-/// 작은 위젯에서 쓰는 모바일 화면(m.youtube.com). YouTube 는 이 UA 를 보면 모바일 사이트로 보낸다.
-const MOBILE_UA: &str = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+// 모바일 화면(m.youtube.com, 0.5.1-rc.2)은 뺐다 — 터치를 전제로 한 사이트라 마우스로는 홈 피드가 눌리지
+// 않고 검색 화면이 깨졌다. PC 사이트는 좁은 폭(260px~)에서도 한 줄 목록으로 잘 접힌다.
 
 /// 라벨 → 값. 처음 쓸 때 만든다(`static` 에는 `HashMap::new` 를 둘 수 없다).
 type Table<T> = Mutex<Option<HashMap<String, T>>>;
 
-/// 위젯(`ytp-<id>`)마다 지금 떠 있는 웹뷰. 화면 모드(모바일/PC)가 바뀌면 UA 를 바꿔야 해서 다시 만드는데,
+/// 위젯(`ytp-<id>`)마다 지금 떠 있는 웹뷰의 라벨. 시작 페이지가 바뀌면 닫고 다시 만드는데,
 /// 닫기는 비동기라 **같은 라벨로 곧바로 만들면 "이미 있는 라벨"** 로 실패한다 — 그래서 만들 때마다 번호를 붙인다.
-#[derive(Clone)]
-struct Entry {
-    label: String,
-    mobile: bool,
-}
-static VIEWS: Table<Entry> = Mutex::new(None);
+static VIEWS: Table<String> = Mutex::new(None);
+/// 위젯마다 원하는 소리 크기. 페이지를 새로 불러올 때마다 다시 건다.
+static VOLUMES: Table<Volume> = Mutex::new(None);
 static GENERATION: AtomicU32 = AtomicU32::new(0);
 /// 보이는 웹뷰의 화면 사각형(물리 px, 화면 좌표) — 포커스 반환 판단에 쓴다(`window.rs`).
 static RECTS: Table<(i32, i32, i32, i32)> = Mutex::new(None);
@@ -48,6 +45,28 @@ pub struct Bounds {
     pub y: f64,
     pub w: f64,
     pub h: f64,
+}
+
+/// 위젯의 소리 조절(0~100, 음소거). 유튜브 화면의 것과 별개로 위젯 도구 줄에서 바꾼다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct Volume {
+    pub level: u8,
+    pub muted: bool,
+}
+
+/// 페이지에 한 번 까는 훅: 동영상이 재생·로드될 때 원하는 소리 크기를 다시 건다
+/// (유튜브는 다음 영상으로 넘어갈 때 자기 값으로 되돌린다). 값은 `volume_script` 가 넣는다.
+const VOLUME_HOOK: &str = r#"(function(){if(window.__dbHook)return;window.__dbHook=1;
+window.__dbSet=function(){var s=window.__dbVol;if(!s)return;
+var p=document.getElementById('movie_player');
+if(p&&p.setVolume){try{p.setVolume(s.v);if(s.m)p.mute();else p.unMute();}catch(e){}}
+document.querySelectorAll('video,audio').forEach(function(el){el.volume=s.v/100;el.muted=s.m;});};
+function on(e){if(e.target instanceof HTMLMediaElement)window.__dbSet();}
+document.addEventListener('play',on,true);document.addEventListener('loadeddata',on,true);})();"#;
+
+/// 원하는 값을 넣고 곧바로 건다. 값은 숫자·불리언만 들어가므로 따로 이스케이프할 것이 없다.
+pub fn volume_script(v: Volume) -> String {
+    format!("{VOLUME_HOOK}window.__dbVol={{v:{},m:{}}};window.__dbSet();", v.level.min(100), v.muted)
 }
 
 impl Bounds {
@@ -117,12 +136,12 @@ fn open_external<R: Runtime>(app: &AppHandle<R>, url: &Url) {
     }
 }
 
-fn entry(key: &str) -> Option<Entry> {
-    with_map(&VIEWS, |m| m.get(key).cloned()).flatten()
+fn find<R: Runtime>(app: &AppHandle<R>, key: &str) -> Option<Webview<R>> {
+    app.get_webview(&with_map(&VIEWS, |m| m.get(key).cloned()).flatten()?)
 }
 
-fn find<R: Runtime>(app: &AppHandle<R>, key: &str) -> Option<Webview<R>> {
-    app.get_webview(&entry(key)?.label)
+fn wanted_volume(key: &str) -> Option<Volume> {
+    with_map(&VOLUMES, |m| m.get(key).copied()).flatten()
 }
 
 /// 웹뷰를 닫고 잊는다.
@@ -141,13 +160,23 @@ fn place<R: Runtime>(wv: &Webview<R>, b: Bounds) -> Result<(), String> {
     wv.set_size(LogicalSize::new(b.w, b.h)).map_err(|e| e.to_string())
 }
 
-fn create<R: Runtime>(app: &AppHandle<R>, key: &str, url: Url, b: Bounds, mobile: bool) -> Result<Webview<R>, String> {
+fn create<R: Runtime>(app: &AppHandle<R>, key: &str, url: Url, b: Bounds) -> Result<Webview<R>, String> {
     let win = app.get_window("main").ok_or("메인 창이 없습니다")?;
     let label = format!("{key}-{}", GENERATION.fetch_add(1, Ordering::Relaxed));
     let nav_app = app.clone();
     let popup_app = app.clone();
     let popup_key = key.to_string();
-    let mut builder = WebviewBuilder::new(&label, WebviewUrl::External(url))
+    let load_key = key.to_string();
+    let builder = WebviewBuilder::new(&label, WebviewUrl::External(url))
+        // 페이지를 새로 불러올 때마다(새로고침·홈) 위젯의 소리 크기를 다시 건다.
+        .initialization_script(VOLUME_HOOK)
+        .on_page_load(move |wv, payload| {
+            if payload.event() == PageLoadEvent::Finished {
+                if let Some(v) = wanted_volume(&load_key) {
+                    let _ = wv.eval(volume_script(v));
+                }
+            }
+        })
         .on_navigation(move |u| {
             if is_allowed(u) {
                 return true;
@@ -166,38 +195,30 @@ fn create<R: Runtime>(app: &AppHandle<R>, key: &str, url: Url, b: Bounds, mobile
             }
             NewWindowResponse::Deny
         });
-    if mobile {
-        builder = builder.user_agent(MOBILE_UA);
-    }
     let wv = win
         .add_child(builder, LogicalPosition::new(b.x, b.y), LogicalSize::new(b.w, b.h))
         .map_err(|e| format!("플레이어를 열지 못했습니다: {e}"))?;
-    with_map(&VIEWS, |m| m.insert(key.to_string(), Entry { label, mobile }));
+    with_map(&VIEWS, |m| m.insert(key.to_string(), label));
     Ok(wv)
 }
 
-/// 플레이어를 그 자리에 보인다. 없으면 만들고, 화면 모드(모바일/PC)가 바뀌었으면 지금 페이지로 다시 만든다.
+/// 플레이어를 그 자리에 보인다. 없으면 만든다.
 ///
 /// 웹뷰를 만드는 일은 메인 스레드에서 돌고 그 결과를 기다리므로 **async** 여야 한다(동기 커맨드는 메인 스레드에서 돈다).
 /// 나머지 `player_*` 도 같은 이유로 async 다 — 웹뷰 조작이 메인 스레드를 기다리는 일이 없게.
 #[tauri::command]
-pub async fn player_show(app: AppHandle, id: String, url: String, bounds: Bounds, mobile: bool) -> Result<(), String> {
+pub async fn player_show(app: AppHandle, id: String, url: String, bounds: Bounds, volume: Volume) -> Result<(), String> {
     let key = label_for(&id)?;
     if !bounds.valid() {
         return Err("플레이어 크기가 올바르지 않습니다".into());
     }
-    let same_mode = entry(&key).map(|e| e.mobile) == Some(mobile);
+    with_map(&VOLUMES, |m| m.insert(key.clone(), volume));
     let wv = match find(&app, &key) {
-        Some(wv) if same_mode => {
+        Some(wv) => {
             place(&wv, bounds)?;
             wv
         }
-        Some(wv) => {
-            let here = wv.url().ok().filter(is_allowed).unwrap_or_else(|| start_url(&url));
-            discard(&app, &key)?;
-            create(&app, &key, here, bounds, mobile)?
-        }
-        None => create(&app, &key, start_url(&url), bounds, mobile)?,
+        None => create(&app, &key, start_url(&url), bounds)?,
     };
     wv.show().map_err(|e| e.to_string())?;
     record_rect(&app, &key, bounds);
@@ -224,6 +245,17 @@ pub async fn player_hide(app: AppHandle, id: String) -> Result<(), String> {
     forget_rect(&key);
     match find(&app, &key) {
         Some(wv) => wv.hide().map_err(|e| e.to_string()),
+        None => Ok(()),
+    }
+}
+
+/// 소리 크기를 바꾼다. 웹뷰가 아직 없으면 값만 기억했다가 페이지가 뜰 때 건다.
+#[tauri::command]
+pub async fn player_volume(app: AppHandle, id: String, volume: Volume) -> Result<(), String> {
+    let key = label_for(&id)?;
+    with_map(&VOLUMES, |m| m.insert(key.clone(), volume));
+    match find(&app, &key) {
+        Some(wv) => wv.eval(volume_script(volume)).map_err(|e| e.to_string()),
         None => Ok(()),
     }
 }
@@ -309,6 +341,20 @@ mod tests {
         assert!(label_for("").is_err());
         assert!(label_for("../main").is_err());
         assert!(label_for(&"x".repeat(65)).is_err());
+    }
+
+    #[test]
+    fn volume_script_puts_only_clamped_numbers_and_booleans() {
+        // Arrange
+        let loud = Volume { level: 250, muted: false };
+        let quiet = Volume { level: 0, muted: true };
+        // Act
+        let a = volume_script(loud);
+        let b = volume_script(quiet);
+        // Assert: 100 을 넘는 값은 잘리고, 훅을 먼저 깐 뒤 값을 건다
+        assert!(a.ends_with("window.__dbVol={v:100,m:false};window.__dbSet();"), "{a}");
+        assert!(b.ends_with("window.__dbVol={v:0,m:true};window.__dbSet();"), "{b}");
+        assert!(a.starts_with(VOLUME_HOOK));
     }
 
     #[test]

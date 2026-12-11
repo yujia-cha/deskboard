@@ -129,15 +129,31 @@ export function validateEvent(ev: Pick<SpanEvent, "title" | "starts_at" | "ends_
   return null;
 }
 
-/** 시작을 옮기면 기간을 지킨 채 종료도 같이 옮긴다 — 시작만 바꿨다가 종료가 앞서는 일을 막는다. */
+/** `yyyy-MM-ddTHH:mm` 을 벽시계 그대로의 분으로 — 시간대·서머타임과 무관하게 길이를 잰다. */
+const TIMED = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/;
+const wallMinutes = (s: string): number | null => {
+  const m = TIMED.exec(s);
+  if (!m) return null;
+  const [, y, mo, d, h, mi] = m.map(Number);
+  return Date.UTC(y, mo - 1, d, h, mi) / 60000;
+};
+const fromWallMinutes = (min: number): string => new Date(min * 60000).toISOString().slice(0, 16);
+
+/**
+ * 시작을 옮기면 **길이를 지킨 채** 종료도 같이 옮긴다 — 시작만 바꿨다가 종료가 앞서는 일을 막는다.
+ * 시간 일정은 분 단위 길이(09:00~10:00 의 시작을 15:00 으로 → 15:00~16:00), 종일은 날 수를 지킨다.
+ */
 export function moveStart<E extends SpanEvent>(ev: E, nextStart: string): E {
   if (!nextStart) return { ...ev, starts_at: nextStart };
+  const [s0, e0, s1] = [wallMinutes(ev.starts_at), wallMinutes(ev.ends_at), wallMinutes(nextStart)];
+  if (!ev.all_day && s0 !== null && e0 !== null && s1 !== null) {
+    return { ...ev, starts_at: nextStart, ends_at: fromWallMinutes(s1 + Math.max(0, e0 - s0)) };
+  }
   const shift = daysBetween(ev.starts_at, nextStart);
   const endDay = addDayKey(ev.ends_at, shift);
   const time = (s: string) => s.slice(10); // "" 또는 "T09:00"
   let ends_at = endDay + time(ev.ends_at);
-  // 같은 날 안에서 시각만 바꾼 경우 — 길이를 시각까지 맞추진 않지만 거꾸로는 두지 않는다
-  if (ends_at < nextStart) ends_at = nextStart;
+  if (ends_at < nextStart) ends_at = nextStart; // 형식이 섞인 값이라도 거꾸로는 두지 않는다
   return { ...ev, starts_at: nextStart, ends_at };
 }
 

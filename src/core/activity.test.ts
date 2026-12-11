@@ -57,6 +57,16 @@ describe("duration", () => {
   });
 });
 
+describe("duration 반올림 경계", () => {
+  it("분이 60 으로 올라가면 시간으로 넘긴다", () => {
+    expect(duration(3599)).toBe("1시간");          // 59분 59초
+    expect(duration(7199)).toBe("2시간");          // 1시간 59분 59초
+    expect(duration(3600 + 29)).toBe("1시간");     // 30초 미만은 버림
+    expect(duration(3600 + 30)).toBe("1시간 1분"); // 30초부터 올림
+    expect(duration(89)).toBe("1분");
+  });
+});
+
 describe("durationShort", () => {
   it("is compact", () => {
     expect(durationShort(3600)).toBe("1:00");

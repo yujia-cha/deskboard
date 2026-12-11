@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { useProviderData } from "../../core/ipc";
+import { invokeInOrder, useProviderData } from "../../core/ipc";
 import { useSettings } from "../../core/settings";
 import type { WidgetProps } from "../types";
 import { VolumeControl } from "./VolumeControl";
@@ -81,8 +81,10 @@ export function Spotify({ instanceId, settings, size }: WidgetProps<SpotifySetti
 
   // 위젯이 보이는 동안만 백엔드 폴링
   useEffect(() => {
-    invoke("spotify_set_active", { active: true }).catch(() => {});
-    return () => { invoke("spotify_set_active", { active: false }).catch(() => {}); };
+    // 백엔드는 켜진 위젯 수를 센다 — 순서가 뒤집혀 끄기가 먼저 닿으면 0 에서 멈췄다가 켜기만 더해져
+    // 위젯을 지워도 폴링이 꺼지지 않는다. 그래서 보낸 순서대로 도착시킨다.
+    invokeInOrder("spotify_set_active", { active: true });
+    return () => { invokeInOrder("spotify_set_active", { active: false }); };
   }, []);
   useEffect(() => {
     if (status?.logged_in) invoke<Playlist[]>("spotify_playlists").then(setPlaylists).catch(() => {});

@@ -51,8 +51,10 @@ export function weekStart(from = new Date()): string {
 export function duration(seconds: number): string {
   const s = Math.max(0, Math.round(seconds));
   if (s < 60) return "1분 미만";
-  const h = Math.floor(s / 3600);
-  const m = Math.round((s % 3600) / 60);
+  // 분으로 먼저 반올림한 뒤 시·분으로 나눈다 — 나머지를 따로 반올림하면 "1시간 60분" 이 된다.
+  const total = Math.round(s / 60);
+  const h = Math.floor(total / 60);
+  const m = total % 60;
   if (h === 0) return `${m}분`;
   return m === 0 ? `${h}시간` : `${h}시간 ${m}분`;
 }

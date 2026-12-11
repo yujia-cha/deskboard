@@ -162,8 +162,12 @@ npm run tauri build    # NSIS 설치 파일 → src-tauri/target/release/bundle/
     아무것도 하지 않는다: 직전 전경이 바탕화면이었다(옛 앱이 튀어나온다), 대상이 최소화됐다
     (`IsWindowVisible` 은 최소화된 창에도 참 — Win+D 로 치운 앱을 깨운다), 대상이 cloaked 다
     (다른 가상 데스크톱으로 넘어간다). 마우스 버튼이 눌려 있으면(드래그 중) 100ms 씩 미룬다.
-- **비클라이언트 영역은 그리지 않는다** (`hold_z_proc`: `WM_NCPAINT` 무시, `WM_NCACTIVATE` 는 lParam −1). tao 는 클릭 통과를 켜고 끌 때마다 스타일에 `WS_CAPTION` 을 넣고 `SWP_FRAMECHANGED` 를 보내는데, 레이어드 창은 DWM 프레임이 없어 user32 가 옛 제목 표시줄을 한순간 그렸다(rc.2 "위젯을 누르면 창 윗부분이 깜빡").
-- 히트 영역 click-through (`window.rs::start_hit_test`): 잠금 상태에서 커서가 위젯 사각형 밖이면 `set_ignore_cursor_events(true)` → 빈 영역 클릭이 바탕화면 아이콘으로 통과. 프론트가 `set_hit_regions` 로 사각형을 보낸다 (편집 모드·설정 패널 열림 = 비활성).
+- **클릭 통과는 tao 의 `set_ignore_cursor_events` 로 켜지 않는다** (`window.rs::set_click_through`). tao 는 켜고 끌 때마다
+  `GWL_STYLE` 을 통째로 다시 쓰며 `WS_CAPTION` 을 넣고 `SWP_FRAMECHANGED` 를 보낸다 — 레이어드 창이라 user32 가 옛 모양
+  제목 표시줄을 그려, 위젯을 드나들 때 창 윗부분이 깜빡이거나(rc.2) 창 전체에 테두리가 남았다(rc.3). 그래서
+  `WS_EX_TRANSPARENT | WS_EX_LAYERED` 두 비트만 직접 바꾸고, **매 틱 실제 스타일과 비교**해 누가 되살린 `WS_CAPTION`·`WS_THICKFRAME` 은 걷어 낸다.
+  `WM_NCACTIVATE` 는 lParam −1 로 넘겨 활성화 때 제목 표시줄을 다시 그리지 않게 한다(`hold_z_proc`).
+- 히트 영역 click-through (`window.rs::start_hit_test`): 잠금 상태에서 커서가 위젯 사각형 밖이면 클릭 통과(`set_click_through`) → 빈 영역 클릭이 바탕화면 아이콘으로 통과. 프론트가 `set_hit_regions` 로 사각형을 보낸다 (편집 모드·설정 패널 열림 = 비활성).
 - **재생 시간 바는 `components/SeekBar` 하나**(YouTube Music·Spotify). 계산은 `core/seek.ts`(순수, 테스트 있음):
   보간 · 클릭/드래그/키보드(←→ 5초) 시크 · **낙관적 시크** — 누른 자리로 먼저 그리고, 앱이 옮겼다는 값(목표 ±1.5초)이
   오거나 2.5초가 지날 때까지 옛 위치는 무시한다. 실패하면 서버 값으로 돌아가고 오류를 보인다. 갱신은 250ms + CSS

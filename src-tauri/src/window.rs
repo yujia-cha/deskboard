@@ -342,6 +342,62 @@ fn cursor_outside_all(
         .any(|r| lx >= r.x && lx <= r.x + r.w && ly >= r.y && ly <= r.y + r.h)
 }
 
+/// 클릭 통과를 켜고 끈다 — **tao 의 `set_ignore_cursor_events` 를 쓰지 않는다.**
+///
+/// tao 는 켜고 끌 때마다 `GWL_STYLE` 을 자기 플래그로 통째로 다시 쓰는데, 그 값에는 늘 `WS_CAPTION`·`WS_SYSMENU` 가
+/// 들어가고 `SWP_FRAMECHANGED` 까지 보낸다. 커서가 위젯을 드나들 때마다 그러니 레이어드 창 위에 옛 모양 제목
+/// 표시줄이 한순간 보이거나(rc.2), 설치 직후에는 창 전체에 테두리·제목 표시줄이 남았다(rc.3 스크린샷).
+/// 그래서 확장 스타일의 두 비트(`WS_EX_TRANSPARENT | WS_EX_LAYERED`, tao 와 같은 최종 상태)만 직접 바꾸고,
+/// 누가 제목 표시줄 스타일을 되살렸으면 걷어 낸다.
+///
+/// 캐시가 아니라 **실제 스타일과 비교**한다 — 다른 경로(tao 의 `show()` 등)가 스타일을 다시 써도 다음 틱에 맞춰진다.
+#[cfg(target_os = "windows")]
+fn set_click_through(win: &tauri::Window, ignore: bool, _cache: &mut bool) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, GWL_STYLE, SWP_FRAMECHANGED,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_CAPTION, WS_EX_LAYERED,
+        WS_EX_TRANSPARENT, WS_THICKFRAME,
+    };
+    let Ok(h) = win.hwnd() else { return };
+    let h = h.0 as windows_sys::Win32::Foundation::HWND;
+    // SAFETY: h 는 살아 있는 메인 창이다. 스타일 읽기·쓰기는 어느 스레드에서도 된다.
+    unsafe {
+        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+        let bits = (WS_EX_TRANSPARENT | WS_EX_LAYERED) as isize;
+        let want = click_through_exstyle(ex, ignore, bits);
+        if want != ex {
+            SetWindowLongPtrW(h, GWL_EXSTYLE, want);
+        }
+        let style = GetWindowLongPtrW(h, GWL_STYLE);
+        let frame = (WS_CAPTION | WS_THICKFRAME) as isize;
+        if style & frame != 0 {
+            SetWindowLongPtrW(h, GWL_STYLE, style & !frame);
+            SetWindowPos(
+                h,
+                std::ptr::null_mut(),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn set_click_through(win: &tauri::Window, ignore: bool, cache: &mut bool) {
+    if ignore != *cache && win.set_ignore_cursor_events(ignore).is_ok() {
+        *cache = ignore;
+    }
+}
+
+/// 원하는 확장 스타일: 클릭 통과면 `bits` 를 켜고, 아니면 끈다. 나머지 비트는 그대로.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn click_through_exstyle(ex: isize, ignore: bool, bits: isize) -> isize {
+    if ignore { ex | bits } else { ex & !bits }
+}
+
 pub fn start_hit_test(app: AppHandle) {
     app.manage(HitRegions(Mutex::new(HitState::default())));
     if let Some(r) = fit_to_work_area(&app, None) {
@@ -415,9 +471,7 @@ pub fn start_hit_test(app: AppHandle) {
                         }
                         _ => false,
                     };
-                if want_ignore != ignoring && win.set_ignore_cursor_events(want_ignore).is_ok() {
-                    ignoring = want_ignore;
-                }
+                set_click_through(&win, want_ignore, &mut ignoring);
 
                 // 히트 영역 밖(바탕화면·다른 앱) 클릭 알림 — 팝업 닫기용.
                 // 창 blur 는 always-on-bottom 창에서 클릭 직후에도 발생해 쓸 수 없다.
@@ -1122,17 +1176,11 @@ unsafe extern "system" fn hold_z_proc(
 ) -> windows_sys::Win32::Foundation::LRESULT {
     use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        SWP_NOZORDER, WINDOWPOS, WM_NCACTIVATE, WM_NCDESTROY, WM_NCPAINT, WM_WINDOWPOSCHANGING,
+        SWP_NOZORDER, WINDOWPOS, WM_NCACTIVATE, WM_NCDESTROY, WM_WINDOWPOSCHANGING,
     };
-    // **비클라이언트 영역(제목 표시줄)을 그리지 않는다.** 창은 테두리가 없지만 tao 는 스타일을 다시 쓸 때마다
-    // (`set_ignore_cursor_events` — 커서가 위젯을 드나들 때마다) `WS_CAPTION` 을 넣고 `SWP_FRAMECHANGED` 를
-    // 보내며, 활성화 변화(`WM_NCACTIVATE`)는 기본 처리로 넘긴다. 레이어드 창에는 DWM 프레임이 없어 user32 가
-    // 옛 모양 제목 표시줄을 직접 그리는데, 웹뷰가 덮어 그릴 때까지 한순간 보였다 — 0.5.1-rc.2 의 "위젯을 누르면
-    // 창 윗부분이 잠깐 보인다". 우리 창의 비클라이언트 영역은 0 이라 그릴 것이 없다.
-    if msg == WM_NCPAINT {
-        return 0;
-    }
     if msg == WM_NCACTIVATE {
+        // 활성화가 바뀔 때 기본 처리가 제목 표시줄을 다시 그리지 않게 한다(레이어드 창은 DWM 프레임이 없어
+        // user32 가 옛 모양 제목 표시줄을 직접 그린다). 근본 대책은 `set_click_through` 다.
         // lParam = -1: 활성 상태는 바꾸되 비클라이언트 영역은 다시 그리지 않는다 (WM_NCACTIVATE 문서).
         // SAFETY: 서브클래스 프로시저 안에서 다음 프로시저로 넘기는 정해진 호출이다.
         return unsafe { DefSubclassProc(hwnd, msg, wparam, -1) };
@@ -1275,6 +1323,18 @@ pub fn watch_foreground(_app: &AppHandle) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn click_through_only_flips_its_own_bits() {
+        // Arrange: TRANSPARENT(0x20) | LAYERED(0x80000), 그 밖에 APPWINDOW(0x40000)·NOPARENTNOTIFY(0x10)
+        let bits = 0x20 | 0x8_0000;
+        let others = 0x4_0000 | 0x10;
+        // Act / Assert
+        assert_eq!(click_through_exstyle(others, true, bits), others | bits);
+        assert_eq!(click_through_exstyle(others | bits, false, bits), others);
+        assert_eq!(click_through_exstyle(others | bits, true, bits), others | bits);
+        assert_eq!(click_through_exstyle(others, false, bits), others);
+    }
 
     #[test]
     fn main_window_is_never_looked_up_as_a_webview_window() {

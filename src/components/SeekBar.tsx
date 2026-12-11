@@ -49,6 +49,9 @@ export function SeekBar({ timeline, onSeek, onError, onEnd, color, label = "재�
     if (!keepPending(tl, pending, Date.now())) setPending(null);
   }, [tl?.positionMs, tl?.at, tl?.playing, tl?.durationMs, pending]);
 
+  // 곡이 바뀌면(길이가 다름) 지난 곡의 시크는 뜻이 없다 — 새 곡이 엉뚱한 자리에서 시작해 보이지 않게.
+  useEffect(() => { setPending(null); setDrag(null); }, [duration]);
+
   // 앱이 시크를 조용히 무시하면 서버 값이 영영 목표에 오지 않는다 — 시간이 다 되면 놓는다.
   useEffect(() => {
     if (!pending) return;

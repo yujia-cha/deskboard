@@ -94,8 +94,6 @@ pub fn run() {
             providers::folders::folder_default_parent,
             providers::folders::folder_create,
             providers::folders::folder_open_dir,
-            providers::wallpaper::get_wallpaper,
-            providers::wallpaper::wallpaper_set_active,
             providers::sysmon::proc::sysmon_set_detail,
             providers::sysmon::sysmon_set_active,
             providers::weather::weather_set_active,

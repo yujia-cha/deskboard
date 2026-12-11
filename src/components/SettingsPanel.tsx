@@ -202,20 +202,6 @@ function LookTab() {
       </label>
       <Slider label="카드 불투명도" value={s.surfaceOpacity} min={10} max={100} step={2}
         suffix="%" onChange={s.setSurfaceOpacity} />
-      <Slider label="배경 블러" value={s.blurStrength} min={0} max={6} step={1}
-        title="카드 뒤에 배경화면을 블러해서 깝니다. 0 이면 단색 표면만 쓰고 캡처도 하지 않습니다."
-        suffix={s.blurStrength === 0 ? " (끔)" : ""} onChange={s.setBlurStrength} />
-      <div className="dim field-note">
-        {s.blurStrength === 0
-          ? "꺼져 있습니다 — 화면을 캡처하지 않고 카드는 단색/반투명 표면만 씁니다."
-          : s.wallpaperError
-            ? `배경 블러: ${s.wallpaperError}`
-            : s.wallpaperSource === "capture"
-              ? "배경 블러: 화면 캡처 — 라이브 배경화면도 따라갑니다 (움직이면 2초, 멈춰 있으면 10초마다 확인)"
-              : s.wallpaperSource === "file"
-                ? "배경 블러: 배경화면 파일 (30초마다) — 화면 캡처가 막혀 있습니다"
-                : "배경 블러: 준비 중…"}
-      </div>
       <Slider label="모서리 반경" value={s.cornerRadius} min={0} max={32} step={2}
         suffix="px" onChange={s.setCornerRadius} />
       <BorderColorRow />

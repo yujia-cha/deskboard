@@ -4,7 +4,7 @@
 //! Claude Code 의 `~/.claude/.credentials.json` 은 읽지도 쓰지도 않는다.
 //! (비공식: Claude Code 의 공개 OAuth 클라이언트 id 를 사용한다.)
 
-use crate::providers::oauth;
+use crate::providers::{oauth, secrets};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -31,26 +31,35 @@ pub fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
+/// 토큰 파일 — DPAPI 로 암호화한다 (`providers/secrets`).
 pub fn token_path(app_data: &Path) -> PathBuf {
-    app_data.join("claude.json")
+    app_data.join("claude.dat")
+}
+
+/// 0.4.x 까지 평문으로 쓰던 파일. 읽을 때 `token_path` 로 옮기고 지운다.
+fn legacy_path(path: &Path) -> PathBuf {
+    path.with_file_name("claude.json")
 }
 
 pub fn load(path: &Path) -> Option<Token> {
-    let text = std::fs::read_to_string(path).ok()?;
+    let text = match secrets::load_migrating(path, &legacy_path(path)) {
+        Ok(t) => t?,
+        Err(e) => {
+            log::warn!("claude: 토큰을 읽지 못했습니다: {e}");
+            return None;
+        }
+    };
     serde_json::from_str(&text).ok()
 }
 
 pub fn save(path: &Path, t: &Token) -> Result<(), String> {
-    if let Some(p) = path.parent() {
-        let _ = std::fs::create_dir_all(p);
-    }
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_string_pretty(t).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+    let json = serde_json::to_string(t).map_err(|e| e.to_string())?;
+    secrets::save(path, &json).map_err(|e| e.to_string())
 }
 
 pub fn clear(path: &Path) {
-    let _ = std::fs::remove_file(path);
+    let _ = secrets::clear(path);
+    let _ = std::fs::remove_file(legacy_path(path));
 }
 
 /// 진행 중인 로그인 (verifier, state).
@@ -185,6 +194,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "windows")]
     fn token_file_roundtrip() {
         let dir = std::env::temp_dir().join(format!("deskboard-claude-{}", std::process::id()));
         let p = token_path(&dir);
@@ -194,6 +204,22 @@ mod tests {
         clear(&p);
         assert_eq!(load(&p), None);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    #[cfg(target_os = "windows")]
+    fn a_plain_token_from_an_old_version_is_encrypted_on_first_read() {
+        // Arrange
+        let dir = tempfile::tempdir().unwrap();
+        let p = token_path(dir.path());
+        let t = Token { access_token: "sk-ant-oat-plain".into(), refresh_token: "r".into(), expires_at: 1 };
+        std::fs::write(dir.path().join("claude.json"), serde_json::to_string(&t).unwrap()).unwrap();
+        // Act
+        let got = load(&p);
+        // Assert
+        assert_eq!(got, Some(t));
+        assert!(!dir.path().join("claude.json").exists());
+        assert!(!String::from_utf8_lossy(&std::fs::read(&p).unwrap()).contains("sk-ant-oat-plain"));
     }
 
     #[tokio::test]

@@ -1,8 +1,9 @@
 //! 토큰을 디스크에 암호화해 둔다 (Windows DPAPI).
 //!
-//! 기존 `spotify.json` / `claude.json` 은 평문이다. GitHub Personal Access Token 은
-//! 조직 저장소 접근 권한까지 가질 수 있어 위험도가 달라서, 새로 저장하는 비밀값은
-//! 여기를 거친다.
+//! 토큰 파일은 전부 여기를 거친다: `github.dat` · `spotify.dat` · `claude.dat`.
+//! 예전 버전이 평문으로 쓰던 `spotify.json` / `claude.json` 은 처음 읽을 때
+//! `load_migrating` 이 암호화 파일로 옮기고 **평문을 지운다** (백업을 남기지 않는다 — 사용자 결정.
+//! 그래서 이 버전 이전으로 롤백하면 Spotify·Claude 는 다시 로그인해야 한다).
 //!
 //! DPAPI 는 **현재 Windows 사용자 계정으로만** 풀 수 있게 묶어준다. 파일을 그대로 복사해
 //! 다른 PC·다른 계정에 갖다 놓아도 열리지 않는다. 마스터 비밀번호를 따로 받지 않아도 되는
@@ -42,13 +43,46 @@ pub fn unprotect(_blob: &[u8]) -> Result<Vec<u8>, SecretError> {
 }
 
 /// 문자열 비밀값을 파일에 암호화해 쓴다.
+///
+/// 임시 파일에 쓰고 바꿔 끼운다 — 쓰는 도중 꺼져도 이전 토큰이 반쯤 잘린 채 남지 않는다.
 pub fn save(path: &Path, secret: &str) -> Result<(), SecretError> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
     let blob = protect(secret.as_bytes())?;
-    std::fs::write(path, blob)?;
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, blob)?;
+    std::fs::rename(&tmp, path)?;
     Ok(())
+}
+
+/// 암호화 파일(`path`)을 읽되, 예전 버전의 평문 파일(`legacy`)이 있으면 그걸 옮겨 온다.
+///
+/// - 평문이 있으면 **평문이 더 새것**이다 — 이 버전은 평문을 쓰지 않으므로, 평문이 있다는 건
+///   옛 버전에서 (롤백 중에) 다시 로그인했다는 뜻이다. 암호화해 덮어쓰고 평문을 지운다.
+/// - 암호화에 실패하면(다른 플랫폼·DPAPI 오류) 평문을 **지우지 않고** 그 값을 그대로 돌려준다.
+///   로그인은 유지되고 다음 시작에 다시 시도한다 — 지워 버리면 토큰을 잃는다.
+/// - 빈 평문 파일은 지우고 암호화 파일을 읽는다.
+pub fn load_migrating(path: &Path, legacy: &Path) -> Result<Option<String>, SecretError> {
+    if legacy.is_file() {
+        let plain = std::fs::read_to_string(legacy)?;
+        if plain.trim().is_empty() {
+            let _ = std::fs::remove_file(legacy);
+        } else {
+            match save(path, &plain) {
+                Ok(()) => {
+                    if let Err(e) = std::fs::remove_file(legacy) {
+                        log::warn!("평문 토큰 파일을 지우지 못했습니다 ({}): {e}", legacy.display());
+                    } else {
+                        log::info!("평문 토큰을 암호화 파일로 옮겼습니다: {}", path.display());
+                    }
+                }
+                Err(e) => log::warn!("평문 토큰을 암호화하지 못해 그대로 둡니다 ({}): {e}", legacy.display()),
+            }
+            return Ok(Some(plain));
+        }
+    }
+    load(path)
 }
 
 /// 파일에서 비밀값을 읽어 푼다. 파일이 없으면 `Ok(None)`.
@@ -205,5 +239,73 @@ mod tests {
         let long = "가".repeat(500);
         let blob = protect(long.as_bytes()).unwrap();
         assert_eq!(String::from_utf8(unprotect(&blob).unwrap()).unwrap(), long);
+    }
+
+    #[test]
+    #[cfg(target_os = "windows")]
+    fn migrating_encrypts_the_plain_file_and_deletes_it() {
+        // Arrange
+        let dir = tempfile::tempdir().unwrap();
+        let (enc, legacy) = (dir.path().join("t.dat"), dir.path().join("t.json"));
+        std::fs::write(&legacy, r#"{"token":"plain-secret"}"#).unwrap();
+        // Act
+        let got = load_migrating(&enc, &legacy).unwrap();
+        // Assert
+        assert_eq!(got.as_deref(), Some(r#"{"token":"plain-secret"}"#));
+        assert!(!legacy.exists(), "평문 백업을 남기지 않는다");
+        assert!(!String::from_utf8_lossy(&std::fs::read(&enc).unwrap()).contains("plain-secret"));
+        assert_eq!(load(&enc).unwrap(), got);
+    }
+
+    #[test]
+    #[cfg(target_os = "windows")]
+    fn already_migrated_reads_the_encrypted_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (enc, legacy) = (dir.path().join("t.dat"), dir.path().join("t.json"));
+        save(&enc, "v1").unwrap();
+        assert_eq!(load_migrating(&enc, &legacy).unwrap().as_deref(), Some("v1"));
+        // 두 번째에도 같다 (멱등)
+        assert_eq!(load_migrating(&enc, &legacy).unwrap().as_deref(), Some("v1"));
+    }
+
+    #[test]
+    #[cfg(target_os = "windows")]
+    fn a_plain_file_written_after_a_rollback_wins_over_the_old_encrypted_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let (enc, legacy) = (dir.path().join("t.dat"), dir.path().join("t.json"));
+        save(&enc, "old").unwrap();
+        std::fs::write(&legacy, "new").unwrap();
+        assert_eq!(load_migrating(&enc, &legacy).unwrap().as_deref(), Some("new"));
+        assert_eq!(load(&enc).unwrap().as_deref(), Some("new"));
+        assert!(!legacy.exists());
+    }
+
+    #[test]
+    #[cfg(target_os = "windows")]
+    fn an_empty_plain_file_is_removed_and_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        let (enc, legacy) = (dir.path().join("t.dat"), dir.path().join("t.json"));
+        std::fs::write(&legacy, "  \n").unwrap();
+        assert_eq!(load_migrating(&enc, &legacy).unwrap(), None);
+        assert!(!legacy.exists());
+    }
+
+    #[test]
+    #[cfg(target_os = "windows")]
+    fn a_corrupted_encrypted_file_is_an_error_not_a_panic() {
+        let dir = tempfile::tempdir().unwrap();
+        let (enc, legacy) = (dir.path().join("t.dat"), dir.path().join("t.json"));
+        std::fs::write(&enc, b"not a dpapi blob").unwrap();
+        assert!(load_migrating(&enc, &legacy).is_err());
+    }
+
+    #[test]
+    #[cfg(not(target_os = "windows"))]
+    fn without_dpapi_the_plain_file_is_kept_so_the_login_survives() {
+        let dir = tempfile::tempdir().unwrap();
+        let (enc, legacy) = (dir.path().join("t.dat"), dir.path().join("t.json"));
+        std::fs::write(&legacy, "keep-me").unwrap();
+        assert_eq!(load_migrating(&enc, &legacy).unwrap().as_deref(), Some("keep-me"));
+        assert!(legacy.exists());
     }
 }

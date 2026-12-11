@@ -110,8 +110,9 @@ pub fn calendar_detach(app: AppHandle, state: State<'_, CalendarState>, series: 
 }
 
 #[tauri::command]
-pub fn calendar_delete(app: AppHandle, state: State<'_, CalendarState>, id: String) -> Result<bool, String> {
-    let ok = lock(&state)?.delete(&id).map_err(|e| e.to_string())?;
+/// 지운 일정들(반복 원본이면 떼어 낸 회차까지)을 돌려준다 — 프론트의 되돌리기가 그대로 다시 넣는다.
+pub fn calendar_delete(app: AppHandle, state: State<'_, CalendarState>, id: String) -> Result<Vec<CalendarEvent>, String> {
+    let removed = lock(&state)?.delete(&id).map_err(|e| e.to_string())?;
     let _ = app.emit("calendar://changed", ());
-    Ok(ok)
+    Ok(removed)
 }

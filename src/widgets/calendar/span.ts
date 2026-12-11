@@ -19,6 +19,8 @@ export interface SpanEvent {
   remind_min?: number;
   /** 반복에서 빠진 회차의 시작일들(쉼표 구분) — "이 일정만" 고치거나 지운 회차 */
   repeat_except?: string;
+  /** "이 일정만" 으로 떼어 낸 회차면 원본 반복의 id (원본을 지우면 함께 지워진다) */
+  detached_from?: string;
   /** 반복 회차일 때만 — 원본의 시작·종료 */
   series_starts_at?: string;
   series_ends_at?: string;
@@ -56,7 +58,31 @@ function stripSeries<E extends SpanEvent>(e: E): E {
 export function toSeries<E extends SpanEvent>(occ: E, edited: E): E {
   const offset = occ.series_starts_at ? daysBetween(occ.series_starts_at, occ.starts_at) : 0;
   const back = (s: string) => addDayKey(s, -offset) + s.slice(10);
-  return { ...stripSeries(edited), starts_at: back(edited.starts_at), ends_at: back(edited.ends_at) };
+  const next = { ...stripSeries(edited), starts_at: back(edited.starts_at), ends_at: back(edited.ends_at) };
+  return carrySeriesDates(seriesOf(occ), next);
+}
+
+/**
+ * 반복 원본을 며칠 옮겼으면 **빠진 회차 날짜와 끝나는 날도 같은 날 수만큼** 옮긴다.
+ *
+ * 안 그러면 (1) "이 일정만" 지우거나 바꾼 회차의 날짜가 더 이상 회차와 맞지 않아 옮긴 자리에
+ * 회차가 되살아나 떼어 낸 일정과 겹치고, (2) 끝나는 날이 그대로라 마지막 회차가 조용히 빠지거나
+ * 끝나는 날을 넘겨 옮기면 저장이 거부된다.
+ * 사용자가 편집기에서 직접 바꾼 값(원본과 다른 값)은 건드리지 않는다.
+ */
+export function carrySeriesDates<E extends SpanEvent>(original: E, next: E): E {
+  if (!next.repeat) return next;
+  const delta = daysBetween(original.starts_at, next.starts_at);
+  if (delta === 0) return next;
+  const out = { ...next };
+  if ((next.repeat_except ?? "") === (original.repeat_except ?? "") && next.repeat_except) {
+    out.repeat_except = next.repeat_except.split(",").map((d) => d.trim()).filter(Boolean)
+      .map((d) => addDayKey(d, delta)).sort().join(",");
+  }
+  if (next.repeat_until && next.repeat_until === original.repeat_until) {
+    out.repeat_until = addDayKey(next.repeat_until, delta);
+  }
+  return out;
 }
 
 /**
@@ -221,6 +247,10 @@ export type BarDrag = "move" | "start" | "end";
  * 시각은 그대로 둔다 (날짜만 바꾼다).
  */
 export function dragEvent<E extends SpanEvent>(occ: E, mode: BarDrag, from: string, to: string): E {
+  return carrySeriesDates(seriesOf(occ), dragDates(occ, mode, from, to));
+}
+
+function dragDates<E extends SpanEvent>(occ: E, mode: BarDrag, from: string, to: string): E {
   const delta = daysBetween(from, to);
   const base = seriesOf(occ);
   if (delta === 0) return base;

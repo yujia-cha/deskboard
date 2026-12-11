@@ -161,11 +161,19 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
     // 저장돼 있던 값을, 반복 회차면 원본을 되살린다
     const saved = seriesOf(events.find((x) => x.id === target.id) ?? target);
     try {
-      await invoke("calendar_delete", { id: target.id });
+      // 백엔드가 실제로 지운 것(반복 원본 + 거기서 떼어 낸 회차)을 돌려준다 — 되돌리기는 그것을 그대로 넣는다.
+      // 화면에 보이는 범위 밖의 떼어 낸 회차도 함께 돌아온다.
+      const removed = await invoke<CalendarEvent[]>("calendar_delete", { id: target.id });
+      const restore = removed.length ? removed : [saved];
       if (editing?.id === target.id) closeEditor();
+      const extra = restore.length - 1;
       showToast({
-        message: saved.repeat ? `'${saved.title}' 반복 일정을 모두 지웠어요` : `'${saved.title}' 일정을 지웠어요`,
-        action: { label: "되돌리기", run: () => { invoke("calendar_upsert", { event: saved }).catch((e) => setError(String(e))); } },
+        message: saved.repeat
+          ? `'${saved.title}' 반복 일정을 모두 지웠어요${extra > 0 ? ` (따로 바꾼 ${extra}개 포함)` : ""}`
+          : `'${saved.title}' 일정을 지웠어요`,
+        action: { label: "되돌리기", run: () => {
+          (async () => { for (const event of restore) await invoke("calendar_upsert", { event }); })().catch((e) => setError(String(e)));
+        } },
       });
     } catch (e) { setError(String(e)); }
   };

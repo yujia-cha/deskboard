@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardBorderColorCss, normalizeBorderColor } from "./borderColor";
+import { cardBorderColorCss, normalizeBorderColor, widgetBorderColorCss } from "./borderColor";
 
 describe("normalizeBorderColor", () => {
   it("keeps the known modes and valid hex colors", () => {
@@ -39,5 +39,24 @@ describe("cardBorderColorCss", () => {
     expect(cardBorderColorCss("#00ff00", 0)).toBe("color-mix(in srgb, #00ff00 25%, transparent)");
     expect(cardBorderColorCss("#00ff00", 250)).toBe("color-mix(in srgb, #00ff00 100%, transparent)");
     expect(cardBorderColorCss("#00ff00", Number.NaN)).toBe("color-mix(in srgb, #00ff00 74%, transparent)");
+  });
+});
+
+describe("widgetBorderColorCss", () => {
+  it("강조색 테두리 + 위젯별 강조색이면 위젯 요소에 직접 칠한다", () => {
+    // Arrange · Act
+    const css = widgetBorderColorCss("accent", 100, "#00ff00");
+    // Assert — 위젯 요소에서 var(--accent) 가 위젯 색으로 풀린다
+    expect(css).toBe("color-mix(in srgb, var(--accent) 100%, transparent)");
+  });
+
+  it("위젯별 강조색이 없으면 전역 값을 그대로 쓴다", () => {
+    expect(widgetBorderColorCss("accent", 100, null)).toBeNull();
+    expect(widgetBorderColorCss("accent", 100, "")).toBeNull();
+  });
+
+  it("팔레트 기본·직접 고른 색은 위젯 강조색과 상관없다", () => {
+    expect(widgetBorderColorCss("auto", 65, "#00ff00")).toBeNull();
+    expect(widgetBorderColorCss("#ff0000", 65, "#00ff00")).toBeNull();
   });
 });

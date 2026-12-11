@@ -12,7 +12,7 @@ Windows 바탕화면에 상주하는 개인 위젯 대시보드 (Tauri 2 + React
 | `calendar` | `providers/calendar` | SQLite (`%APPDATA%/com.user.deskboard/calendar.sqlite`). 조회는 화면 범위와 **겹치는** 일정(`starts_at < to AND ends_at >= from`). 종일 일정의 종료일은 **그날 포함**. 여러 날 일정은 주 단위로 잘린 가로 막대(◂ ▸, 넘치면 +N) — 날짜 계산·줄 배치는 순수 함수 `calendar/span.ts`. 날짜를 끌면 그 기간으로 편집기가 열린다. 저장 시 종료<시작·형식 오류는 백엔드에서도 거부. 삭제는 묻지 않고 되돌리기 토스트. **반복**(매일/매주/매월/매년 + 끝나는 날)은 원본 한 줄만 저장하고 `calendar_list` 가 범위 안 회차로 펼친다(`calendar/recur.rs` — 그 달에 없는 날은 건너뜀). 회차에는 `series_starts_at/ends_at`(원본)이 실려 오고, 회차를 고치거나·끌거나·지우면 **"이 일정만 / 모든 반복"** 을 묻는다 — 이 일정만은 원본의 `repeat_except`(빠진 회차 날짜 목록)에 그날을 더하고 고친 값은 반복 없는 일정으로 떼어 낸다(`calendar_detach`, 한 트랜잭션). 모든 반복은 회차가 원본에서 떨어진 날 수만큼 되돌려 원본을 고친다(`span.ts::toSeries`) — 원본 날짜가 바뀌면 **빠진 회차·끝나는 날도 같은 날 수만큼** 옮긴다(`carrySeriesDates`, 안 그러면 떼어 낸 회차가 되살아나 겹친다). 떼어 낸 회차는 `detached_from` 으로 원본을 가리켜 **원본을 지우면 함께 지워지고**, `calendar_delete` 가 지운 것들을 돌려줘 되돌리기가 그대로 다시 넣는다. 반복 규칙 자체를 바꾸면 묻지 않고 전체에 적용. **알림**은 백엔드 루프(30초, `remind.rs`)가 Windows 토스트로 띄운다 — 종일은 그날 오전 9시 기준, 앱이 꺼져 있던 동안 지난 알림은 울리지 않는다. 막대 몸통을 끌면 이동, 양 끝을 끌면 기간 조절(놓을 때 저장 + 되돌리기). 작게 줄이면(보기: 자동) '다가오는 일정' 목록. 반복·알림 열은 **더하기만** 해서 옛 버전도 그대로 연다 |
 | `spotify` | `providers/spotify` | PKCE 로그인, Web API 5초 폴링(위젯 표시 중에만). 위젯이 막 떴을 때·곡이 끝났을 때(`spotify_poll`)는 주기를 기다리지 않는다 — 진행 시간은 백엔드의 `fetched_at` 을 기준으로 **프론트의 `Progress` 안에서만** 1초마다 보간한다 |
 | `youtube` | `providers/media` | **지금 재생 중**(YouTube·YT Music) — 공식 API 가 없어 Windows 미디어 세션(SMTC)을 읽는다. 로그인·키 불필요. 위젯이 떠 있을 때만 1초마다 읽고 **바뀌었을 때만** `media://update`(세션 **목록**). 어느 세션을 보일지는 프론트의 순수 함수 `youtube/session.ts::pickSession`(재생 중 > YouTube 계열 앱 > 시스템 현재 세션) — 위젯마다 설정이 달라도 된다. **브라우저 탭은 사이트를 알려 주지 않아** "YouTube 만" = YouTube 계열 앱 + 브라우저. 썸네일은 곡이 바뀔 때만 읽어 data URL(512KB 상한). 제어는 `media_control(app_id, toggle/next/previous)` |
-| `youtube-player` | 없음 | 붙여넣은 YouTube/YT Music 링크(동영상·재생목록)를 `youtube-nocookie.com` 임베드로 재생. 링크 해석·임베드 주소는 `youtube-player/url.ts`(id 는 허용 글자만). **로그인 없는 플레이어**라 광고가 나올 수 있고 퍼가기를 막은 영상은 재생 불가. Referer 가 없으면 오류 153 이라 `referrerPolicy=strict-origin-when-cross-origin`. CSP `frame-src` 에 이 호스트 하나만 열었다 |
+| `youtube-player` | 없음 | 붙여넣은 YouTube/YT Music 링크(동영상·재생목록)를 `youtube-nocookie.com` 임베드로 재생. 링크 해석·임베드 주소는 `youtube-player/url.ts`(id 는 허용 글자만). **로그인 없는 플레이어**라 광고가 나올 수 있고 퍼가기를 막은 영상은 재생 불가. Referer 가 없으면 오류 153 이라 `referrerPolicy=strict-origin-when-cross-origin`. CSP `frame-src` 에 이 호스트 하나만 열었다. 영상(iframe)에 포커스가 있으면 키보드를 쓰는 중으로 친다(`focus.ts::takesKeyboard` — 플레이어 단축키). **전체화면 동안은 모달로 센다**(`useModal`) — 안 그러면 잠금 상태의 창이 앱 아래에 남아 전체화면이 앱 뒤에 숨는다 |
 | `settings` | 없음 | 톱니바퀴 아이콘만 있는 정사각형(56×56). **클릭 = 설정 열기.** 편집 모드는 설정 "일반" 탭·편집 바 🔒·트레이에서 켜고 끈다(예전엔 톱니가 편집 토글이라 처음 쓰는 사람이 고장으로 여겼다) → `singleton` (항상 1개, 제거 불가, 로드 시 없으면 자동 추가·정사각형이 아니면 기본 크기로 보정) |
 | `weather` | `providers/weather` | [Open-Meteo](https://open-meteo.com) — **키·가입 불필요**. 위젯이 떠 있을 때만 15분 폴링 — **위치마다 따로** 센다(`weather/places.rs`: 위젯 수·다음 시각). 이벤트에 `lat/lon` 이 실려 와 위젯은 자기 좌표 것만 받는다(`weather/match.ts`). 도시 검색은 `weather_search`(지오코딩, 역시 키 불필요) |
 | `notes` | `providers/notes` | 메모·할 일. SQLite (`notes.sqlite`). 목록은 **위젯 인스턴스마다 독립** — 여러 개 띄워 용도별로 나눠 쓴다. 순서는 손잡이(⠿)를 끌어 바꾼다 — 계산은 `notes/reorder.ts`("어느 항목 **앞**에 둘지"로 말해 완료 항목을 숨겨 둔 목록에서도 숨은 것들이 제자리를 지킨다), 저장은 손을 뗄 때 `notes_reorder` 한 번. **지울 때**(`NotesRemoveFlow`) 보관(기본)/.md 내보내기/그냥 삭제 — 보관은 항목의 `instance_id` 를 `archive:<id>` 로 바꾸고 `archives` 표(가산 변경)에 이름을 남긴다. 되돌리기로 같은 id 가 돌아오면 위젯이 `notes_reclaim` 으로 되찾는다. 내보내기·그냥 삭제는 되돌리기 기회가 지난 뒤에야 `notes_purge`(`archive.ts::afterUndoWindow`). **새로 놓을 때**(`NotesAddFlow`)와 빈 위젯에서 보관본을 불러온다 |
@@ -52,7 +52,7 @@ npm run tauri build    # NSIS 설치 파일 → src-tauri/target/release/bundle/
 
 ## 배포·업데이트
 - **저장소에는 소스만 올린다.** `v*` 태그를 밀면 `.github/workflows/release.yml` 이
-  windows-latest 에서 검사(typecheck·vitest·cargo test) → `tauri build` → 서명 → 릴리스에
+  windows-latest 에서 **태그 = 세 파일 버전 확인** → 검사(typecheck·vitest·cargo test) → `tauri build` → 서명 → 릴리스에
   `*-setup.exe` · `.sig` · `latest.json` 을 붙인다. 절차는 [docs/RELEASE.md](docs/RELEASE.md).
 - 앱은 `tauri-plugin-updater` 로 `releases/latest/download/latest.json` 을 본다
   (`tauri.conf.json` 의 `plugins.updater`). 확인은 **시작 8초 뒤 한 번**과 설정에서 누를 때뿐 —
@@ -91,6 +91,8 @@ npm run tauri build    # NSIS 설치 파일 → src-tauri/target/release/bundle/
   얇고 진한 선과 두껍고 은은한 선은 다른 모양이다.
   테두리 **색**(`borderColor`: auto/accent/#hex, `core/borderColor.ts`)은 카드 테두리(`--card-border-color`)만 바꾸고
   버튼·입력란이 쓰는 `--border` 는 그대로 둔다. 진하기는 고른 색에도 적용된다(25~100% 로 섞음).
+  `:root` 에서 계산한 `var(--accent)` 는 전역 색으로 굳으므로, 위젯별 강조색이 있는 위젯의 "강조색" 테두리는
+  `WidgetFrame` 이 요소에 직접 칠한다(`widgetBorderColorCss`).
 - 창은 선택 모니터의 작업영역(`GetMonitorInfoW.rcWork`) 전체를 덮는다 (`window.rs::fit_to_work_area`, 2초마다 변화 감지). 위젯 좌표 = 작업영역 좌표.
 - **z-order 는 불변식 하나로 관리한다 — 바탕화면 바로 위, 나머지 앱 아래**
   (`window.rs::enforce_z_order`). Win+D 가 Progman 을 끌어올리면 다시 그 위로 돌아간다.

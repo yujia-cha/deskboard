@@ -4,7 +4,7 @@ import { useSettings } from "./core/settings";
 import { invokeInOrder, useEvent } from "./core/ipc";
 import { useOpenPopups } from "./core/dismiss";
 import { useOpenModals } from "./core/modal";
-import { keyboardWanted } from "./core/focus";
+import { keyboardWanted, takesKeyboard } from "./core/focus";
 import { startUpdater } from "./core/updater";
 import { Canvas } from "./components/Canvas";
 import { SettingsPanel } from "./components/SettingsPanel";
@@ -35,15 +35,18 @@ export default function App() {
   // 원래 창에 포커스를 돌려줄 수 있게, 여기서 진짜 입력 여부를 알려 준다.
   const [textFocus, setTextFocus] = useState(false);
   useEffect(() => {
-    const editable = (el: Element | null) =>
-      !!el && (el.matches("input, textarea, select") || (el as HTMLElement).isContentEditable);
     // focusout 은 새 포커스가 정해지기 **전에** 오므로 한 틱 뒤에 읽는다.
-    const report = () => setTimeout(() => setTextFocus(editable(document.activeElement)), 0);
+    const report = () => setTimeout(() => setTextFocus(takesKeyboard(document.activeElement as HTMLElement | null)), 0);
     document.addEventListener("focusin", report);
     document.addEventListener("focusout", report);
+    // 다른 출처의 iframe 안을 누르면 부모 문서엔 focusin 이 오지 않고 창 blur 만 온다.
+    window.addEventListener("blur", report);
+    window.addEventListener("focus", report);
     return () => {
       document.removeEventListener("focusin", report);
       document.removeEventListener("focusout", report);
+      window.removeEventListener("blur", report);
+      window.removeEventListener("focus", report);
     };
   }, []);
   const openPopups = useOpenPopups();

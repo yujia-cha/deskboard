@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import { contentScale, useSettings, type WidgetInstance } from "../core/settings";
+import { widgetBorderColorCss } from "../core/borderColor";
 import { groupMove, resizeBox, type Box, type ResizeDir } from "../core/layout";
 import { widgetById } from "../widgets/registry";
 import { WidgetErrorBoundary } from "./ErrorBoundary";
@@ -27,6 +28,8 @@ export function WidgetFrame({ inst, children }: { inst: WidgetInstance; children
   const locked = useSettings((s) => s.locked);
   const snap = useSettings((s) => s.gridSnap);
   const autoScale = useSettings((s) => s.autoScale);
+  const borderColor = useSettings((s) => s.borderColor);
+  const borderStrength = useSettings((s) => s.borderStrength);
   const moveResize = useSettings((s) => s.moveResize);
   const moveMany = useSettings((s) => s.moveMany);
   const selection = useSettings((s) => s.selection);
@@ -113,6 +116,8 @@ export function WidgetFrame({ inst, children }: { inst: WidgetInstance; children
   };
   const onUp = () => { drag.current = null; };
 
+  // "강조색" 테두리가 이 위젯의 강조색을 따라가게 (`borderColor.ts::widgetBorderColorCss`)
+  const ownBorder = widgetBorderColorCss(borderColor, borderStrength, inst.accent);
   const bodyStyle: CSSProperties & { zoom?: number } = zoom !== 1 ? { zoom } : {};
 
   return (
@@ -122,6 +127,7 @@ export function WidgetFrame({ inst, children }: { inst: WidgetInstance; children
         left: inst.x, top: inst.y, width: inst.w, height: inst.h,
         "--wpad": `${pad}px`,
         ...(inst.accent ? { "--accent": inst.accent } : {}),
+        ...(ownBorder ? { borderColor: ownBorder } : {}),
       } as CSSProperties}
       onPointerDown={(e) => e.stopPropagation()}
     >

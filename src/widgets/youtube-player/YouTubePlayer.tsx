@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useModal } from "../../core/modal";
 import { useSettings } from "../../core/settings";
 import type { WidgetProps } from "../types";
 import { embedUrl, parseYouTube } from "./url";
@@ -17,10 +18,28 @@ export interface YouTubePlayerSettings extends Record<string, unknown> {
 export function YouTubePlayer({ instanceId, settings, editing }: WidgetProps<YouTubePlayerSettings>) {
   const ref = parseYouTube(settings.url ?? "");
   if (!ref) return <LinkForm instanceId={instanceId} initial={settings.url ?? ""} />;
+  return <Player src={embedUrl(ref, window.location.origin)} editing={editing} />;
+}
+
+/**
+ * 전체화면 동안은 모달처럼 센다 — 창은 잠금 상태에서 다른 앱 **아래**에 있고 클릭으로도
+ * 올라오지 않으므로(`window.rs::hold_z_proc`), 세지 않으면 전체화면 영상이 앱 창 뒤에 숨는다.
+ * 모달로 세면 히트 영역이 꺼지면서 창이 올라오고(`raise_for_modal`), 나오면 다시 내려간다.
+ */
+function Player({ src, editing }: { src: string; editing: boolean }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  useEffect(() => {
+    const sync = () => setFullscreen(!!frame.current && document.fullscreenElement === frame.current);
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
+  useModal(fullscreen);
   return (
     <iframe
+      ref={frame}
       className={`ytp-frame${editing ? " editing" : ""}`}
-      src={embedUrl(ref, window.location.origin)}
+      src={src}
       title="YouTube 플레이어"
       // Referer 가 없으면 YouTube 가 오류 153 으로 거부한다 — 출처만 보낸다.
       referrerPolicy="strict-origin-when-cross-origin"

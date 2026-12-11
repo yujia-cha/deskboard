@@ -17,3 +17,15 @@ export function keyboardWanted(s: {
 }): boolean {
   return s.textFocus || !s.locked || s.settingsOpen || s.openPopups > 0;
 }
+
+/**
+ * 이 요소에 포커스가 있으면 키보드를 쓰는 중이다 — 입력 요소와 **iframe**.
+ *
+ * iframe(YouTube 플레이어)을 빼면 영상을 누른 지 0.25초 뒤 포커스가 다른 앱으로 넘어가
+ * 스페이스·화살표 같은 플레이어 단축키가 먹지 않는다. 다른 출처의 iframe 안을 누르면
+ * 부모 문서의 `activeElement` 가 그 iframe 이 된다.
+ */
+export function takesKeyboard(el: { tagName: string; isContentEditable?: boolean } | null): boolean {
+  if (!el) return false;
+  return ["INPUT", "TEXTAREA", "SELECT", "IFRAME"].includes(el.tagName.toUpperCase()) || !!el.isContentEditable;
+}

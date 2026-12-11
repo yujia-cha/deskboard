@@ -27,3 +27,14 @@ export function cardBorderColorCss(color: BorderColor, strength: number): string
   const base = color === "accent" ? "var(--accent)" : color;
   return `color-mix(in srgb, ${base} ${pct}%, transparent)`;
 }
+
+/**
+ * 위젯 하나의 테두리 색을 따로 칠해야 하면 그 CSS 값, 아니면 `null`.
+ *
+ * `--card-border-color` 는 `:root` 에서 계산돼 내려오므로 그 안의 `var(--accent)` 는 **전역**
+ * 강조색으로 굳는다. 위젯별 강조색을 둔 위젯은 "강조색" 테두리가 자기 색을 따라가도록
+ * 요소에 직접 칠해야 한다 — 그 요소에서 `var(--accent)` 가 위젯 색으로 풀린다.
+ */
+export function widgetBorderColorCss(color: BorderColor, strength: number, instanceAccent: string | null | undefined): string | null {
+  return color === "accent" && instanceAccent ? cardBorderColorCss("accent", strength) : null;
+}

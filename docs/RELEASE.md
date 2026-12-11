@@ -72,6 +72,7 @@ Get-Content $env:USERPROFILE\.tauri\deskboard.key -Raw | Set-Clipboard
 | `src-tauri/tauri.conf.json` | `version` |
 
 `Cargo.toml` 을 고쳤으면 `cargo check` 를 한 번 돌려 `Cargo.lock` 까지 같이 갱신한다.
+릴리스 워크플로가 맨 처음에 태그와 세 파일을 대조해, 다르면 빌드 전에 멈춘다.
 
 ### 2. 로컬 검사
 

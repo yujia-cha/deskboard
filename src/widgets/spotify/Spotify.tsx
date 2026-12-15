@@ -3,11 +3,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { invokeInOrder, useProviderData } from "../../core/ipc";
 import { useSettings } from "../../core/settings";
+import { useFitRest } from "../../core/useFitRest";
 import type { Timeline } from "../../core/seek";
 import { SeekBar } from "../../components/SeekBar";
 import type { WidgetProps } from "../types";
 import { VolumeControl } from "./VolumeControl";
 import { clampVolume, toggleMute } from "./volume";
+import "../../components/Fill.css";
 import "./Spotify.css";
 
 export interface SpotifySettings extends Record<string, unknown> {
@@ -48,12 +50,13 @@ function Progress({ playback, premium, onError }: { playback: Playback | null; p
   );
 }
 
-export function Spotify({ instanceId, settings, size }: WidgetProps<SpotifySettings>) {
+export function Spotify({ instanceId, settings }: WidgetProps<SpotifySettings>) {
   const status = useProviderData<Status>("spotify://status", "spotify_status");
   const playback = useProviderData<Playback | null>("spotify://playback", "spotify_last_playback");
   const accent = useSettings((s) => s.instances.find((i) => i.id === instanceId)?.accent);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [restRef, restOff] = useFitRest<HTMLDivElement>(); // 목록 칸: 통째로 들어갈 때만
   const [volume, setVolume] = useState(50); // 서버 값이 오기 전 기본 표시 (0이면 음소거 아이콘으로 오해)
   const draggingVolume = useRef(false);
   const prevVolume = useRef<number | null>(null);
@@ -96,15 +99,16 @@ export function Spotify({ instanceId, settings, size }: WidgetProps<SpotifySetti
   if (!status) return <div className="dim">불러오는 중…</div>;
   if (!status.logged_in) return <Login status={status} />;
 
-  const compact = size.h < 170;
-  const artSize = Math.max(48, Math.min(96, size.h * 0.45));
 
   return (
     <div className="sp">
       <div className="sp-now">
         {settings.showArt && (
-          <div className="sp-art" style={{ width: artSize, height: artSize }}>
-            {playback?.art_url ? <img src={playback.art_url} alt="" /> : <span>♪</span>}
+          // 크기는 줄 높이에서 나온다 — 목록·안내 문구가 쓰고 남은 높이(Fill.css)
+          <div className="sp-art-slot fill-side">
+            <div className="sp-art fill-square">
+              {playback?.art_url ? <img src={playback.art_url} alt="" /> : <span>♪</span>}
+            </div>
           </div>
         )}
         <div className="sp-info">
@@ -133,8 +137,9 @@ export function Spotify({ instanceId, settings, size }: WidgetProps<SpotifySetti
       {error && <div className="sp-error">{error}</div>}
       {!status.premium && !error && <div className="sp-error dim">Premium 계정이 아니면 재생 제어가 동작하지 않습니다</div>}
 
-      {!compact && settings.showPlaylists && (
-        <div className="sp-lists">
+      {/* 높이 문턱 대신 `.fit-rest`: 목록 두 줄이 들어갈 자리가 있을 때만 보인다(Fill.css) */}
+      {settings.showPlaylists && (
+        <div ref={restRef} className={`fit-rest ${restOff ? "fit-rest-off" : ""}`}><div className="sp-lists">
           {playlists.map((p) => (
             <button key={p.uri} className={`sp-list ${playback?.context_uri === p.uri ? "on" : ""}`} onClick={() => control("play_context", p.uri)} title={`${p.owner} · ${p.total}곡`}>
               {p.image ? <img src={p.image} alt="" /> : <span className="sp-list-ph">♫</span>}
@@ -143,7 +148,7 @@ export function Spotify({ instanceId, settings, size }: WidgetProps<SpotifySetti
             </button>
           ))}
           {playlists.length === 0 && <div className="dim">플레이리스트 없음</div>}
-        </div>
+        </div></div>
       )}
     </div>
   );

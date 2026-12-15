@@ -546,6 +546,20 @@ export const useSettings = create<State>((set, get) => ({
 export function contentScale(inst: WidgetInstance, autoScale: boolean): number {
   const def = widgetById(inst.widgetId);
   if (!autoScale || !def) return 1;
-  const s = Math.min(inst.w / def.defaultSize.w, inst.h / def.defaultSize.h);
+  return areaScale(inst.w, inst.h, def.defaultSize.w, def.defaultSize.h);
+}
+
+/**
+ * 카드 **면적** 기준 배율 — 기본 크기와 넓이가 같으면 1.
+ *
+ * 예전엔 가로·세로 비율 중 작은 쪽을 썼다. 그러면 비율이 기본과 다른 카드(정사각형 날씨 등)는
+ * 짧은 쪽에 맞춰 글자가 작아지고 긴 쪽이 텅 비었다. 면적 기준이면 긴 쪽 여유도 크기에 반영되고,
+ * 그 결과 내용이 넘치면 `WidgetFrame` 의 넘침 보정이 실제로 재서 줄인다.
+ * (위젯 안에서 "크기가 N 이상이면" 같은 문턱을 걷어낸 뒤에야 쓸 수 있었다 — 글자가 커지면
+ * 그 문턱들이 보기를 바꿨다.)
+ */
+export function areaScale(w: number, h: number, defaultW: number, defaultH: number): number {
+  if (!(defaultW > 0 && defaultH > 0)) throw new Error("defaultSize must be positive"); // 위젯 정의 버그
+  const s = Math.sqrt((Math.max(0, w) * Math.max(0, h)) / (defaultW * defaultH));
   return Math.max(0.6, Math.min(2.5, Math.round(s * 100) / 100));
 }

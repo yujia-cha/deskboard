@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useProviderData } from "../../core/ipc";
 import { Gauge } from "../../components/Gauge";
+import { useEqualHeights } from "../../core/useEqualHeights";
 import type { WidgetProps } from "../types";
 import "./ClaudeUsage.css";
 
@@ -43,11 +44,12 @@ export function untilReset(iso: string | null, now = Date.now()): string {
   return `${m}분 후 리셋`;
 }
 
-export function ClaudeUsage({ settings, size }: WidgetProps<ClaudeUsageSettings>) {
+export function ClaudeUsage({ settings }: WidgetProps<ClaudeUsageSettings>) {
   const limits = useProviderData<Limits>("claude_usage://limits", "get_claude_limits");
   const usage = useProviderData<UsageSummary>("claude_usage://update", "get_claude_usage");
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
+  const gaugesRef = useEqualHeights<HTMLDivElement>(".gauge-text"); // 라벨 줄 수가 달라도 게이지가 나란히
 
   if (!limits || limits.fetched_at === 0) return <div className="dim">한도 조회 중…</div>;
   if (!limits.logged_in) return <Login />;
@@ -57,17 +59,17 @@ export function ClaudeUsage({ settings, size }: WidgetProps<ClaudeUsageSettings>
     { key: "7d", label: "주간 · 전체 모델", w: limits.seven_day },
     ...(settings.showOpus && limits.seven_day_opus ? [{ key: "7do", label: "주간 · Opus", w: limits.seven_day_opus }] : []),
   ];
-  // 세로: 게이지 원 + 라벨(16) + 리셋(12) + 푸터(14) + 간격 ≈ 60, 로컬 비용 줄이 있으면 +28
-  const gaugeSize = Math.max(44, Math.min(120, (size.w - 16) / windows.length - 20, size.h - 60 - (settings.showLocalCost ? 28 : 0)));
   const ago = Math.round((now - limits.fetched_at) / 60000);
 
   return (
     <div className="cu">
-      <div className="cu-gauges">
+      <div ref={gaugesRef} className="cu-gauges">
         {windows.map(({ key, label, w }) => (
-          <div key={key} className="cu-gauge">
-            <Gauge value={w ? w.utilization : null} label={label} size={gaugeSize} stroke={Math.max(6, gaugeSize * 0.1)} />
-            <div className="cu-reset dim">{w ? untilReset(w.resets_at, now) : "—"}</div>
+          <div key={key} className="cu-gauge fill-item">
+            {/* 크기는 남은 칸에서 나온다(Fill.css) — 라벨·리셋·푸터·비용 줄이 쓰고 남은 높이 */}
+            <Gauge value={w ? w.utilization : null} label={label} stroke={10}>
+              <div className="cu-reset dim">{w ? untilReset(w.resets_at, now) : "—"}</div>
+            </Gauge>
           </div>
         ))}
       </div>

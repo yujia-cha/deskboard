@@ -2,9 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEvent } from "../../core/ipc";
+import { useFitRest } from "../../core/useFitRest";
 import { ownRepos, useGithubActive } from "./active";
 import type { WidgetProps } from "../types";
 import { fitGrid, padWeek, ROWS, type Day } from "./heatmap";
+import "../../components/Fill.css";
 import "./Github.css";
 
 export interface GithubSettings extends Record<string, unknown> {
@@ -61,6 +63,7 @@ export function Github({ settings, size, editing }: WidgetProps<GithubSettings>)
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [restRef, restOff] = useFitRest<HTMLDivElement>(); // 목록 칸: 통째로 들어갈 때만
 
   const refresh = useCallback(() => {
     invoke<Snapshot>("github_fetch").then(setSnap).catch((e) => setErr(String(e)));
@@ -106,10 +109,11 @@ export function Github({ settings, size, editing }: WidgetProps<GithubSettings>)
   }
 
   // 좁아지면 아래에서부터 접는다 — 남길 순서는 숫자 → 잔디 → 저장소 목록.
-  const showGrass = settings.showContributions && !!snap.contributions && size.h >= 110;
+  // 높이 문턱 대신 `.fit-rest`(Fill.css): 통째로 들어가는 섹션만 보인다.
+  const showGrass = settings.showContributions && !!snap.contributions;
   // 다른 GitHub 위젯의 저장소도 함께 받아 온다 — 내 것만 그린다
   const myRepos = ownRepos(snap.repos, repos);
-  const showRepos = settings.showRepos && myRepos.length > 0 && size.h >= 150;
+  const showRepos = settings.showRepos && myRepos.length > 0;
 
   return (
     <div className="gh">
@@ -124,19 +128,21 @@ export function Github({ settings, size, editing }: WidgetProps<GithubSettings>)
         )}
       </div>
 
-      {showGrass && <Grass c={snap.contributions!} size={size} login={snap.login} onOpen={open} />}
-
       {snap.error && <div className="gh-error" title={snap.error}>{snap.error}</div>}
 
-      {showRepos && (
-        <div className="gh-repos">
-          {myRepos.map((r) => <RepoRow key={r.repo} r={r} onOpen={open} />)}
-        </div>
-      )}
+      <div ref={restRef} className={`fit-rest gh-rest ${restOff ? "fit-rest-off" : ""}`}>
+        {showGrass && <Grass c={snap.contributions!} size={size} login={snap.login} onOpen={open} />}
 
-      {settings.showRepos && myRepos.length === 0 && !snap.error && size.h >= 150 && (
-        <div className="dim gh-hint">설정에 owner/repo 를 넣으면 저장소별 현황이 보입니다</div>
-      )}
+        {showRepos && (
+          <div className="gh-repos">
+            {myRepos.map((r) => <RepoRow key={r.repo} r={r} onOpen={open} />)}
+          </div>
+        )}
+
+        {settings.showRepos && myRepos.length === 0 && !snap.error && (
+          <div className="dim gh-hint">설정에 owner/repo 를 넣으면 저장소별 현황이 보입니다</div>
+        )}
+      </div>
 
       {editing && (
         <button className="gh-logout link"

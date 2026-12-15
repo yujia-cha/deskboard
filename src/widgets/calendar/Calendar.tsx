@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { addDays, addMonths, format, isSameMonth, startOfMonth, startOfWeek, subMonths } from "date-fns";
 import { ko } from "date-fns/locale";
 import { useEvent } from "../../core/ipc";
+import { useBox } from "../../core/useBox";
+import { useFitRest } from "../../core/useFitRest";
 import { showToast } from "../../core/toast";
 import { Dialog } from "../../components/Dialog";
 import type { WidgetProps } from "../types";
@@ -11,6 +13,8 @@ import {
   addDayKey, addExcept, detachOccurrence, isOccurrence, occKey, seriesOf, spanLabel, spanLength, toSeries, validateEvent,
   type BarDrag, type SpanEvent,
 } from "./span";
+import { barMode, monthFits, NUM_H } from "./fit";
+import "../../components/Fill.css";
 import "./Calendar.css";
 
 export interface CalendarSettings extends Record<string, unknown> {
@@ -20,21 +24,16 @@ export interface CalendarSettings extends Record<string, unknown> {
 }
 
 /**
- * auto 에서 이보다 작으면 월간 대신 목록을 보여 준다 — 월간 6줄이 읽히지 않는 크기다.
- * 비교하는 값은 배율을 뺀 크기(`size`)다. 카드를 기본(320×400)보다 줄이면 내용 배율이 0.6 에서
- * 멈추므로, 220×200 카드의 `size` 는 약 366×333 이 된다 — 그래서 높이 기준이 340 이다.
+ * 보기: 자동이면 월간을 먼저 그려 보고, **실제로 잰 주 줄**에 날짜 숫자와 얇은 막대 한 줄이
+ * 안 들어가면 목록으로 바꾼다(`monthFits`). 예전엔 "크기 250×340 미만이면 목록" 이라는 숫자 문턱이라
+ * 안의 요소나 내용 배율이 바뀌면 어긋났다. 목록으로 바꾼 크기를 기억해 두고, 카드가 그보다
+ * 커졌을 때만 월간을 다시 시도한다 — 같은 크기에서 두 보기를 오가지 않는다.
  */
-const AGENDA_BELOW = { w: 250, h: 340 };
 
 export type CalendarEvent = SpanEvent;
 
 const COLORS = ["#7c9cff", "#58d68d", "#f5b041", "#ff6b6b", "#c39bd3", "#48c9b0"];
 
-/** 날짜 숫자 줄 높이(px) — 막대는 그 아래부터 깐다. */
-const NUM_H = 17;
-/** 글자가 들어가는 막대 / 좁을 때의 얇은 선 (높이 + 줄 간격) */
-const BAR_FULL = { h: 13, gap: 2 };
-const BAR_THIN = { h: 3, gap: 2 };
 
 function emptyEvent(day: Date): CalendarEvent {
   return { id: "", title: "", starts_at: `${dayKey(day)}T09:00`, ends_at: `${dayKey(day)}T10:00`, all_day: false, color: COLORS[0], note: "", repeat: "", repeat_until: "", remind_min: -1 };
@@ -77,17 +76,7 @@ function useToday(): string {
   return today;
 }
 
-/**
- * 막대 모양을 크기에서 정한다. 한 주 줄에 글자 막대가 하나도 안 들어가거나 폭이 좁으면
- * 얇은 선(점+연결선)으로 바꾼다 — 기간은 보이되 제목은 아래 목록에서 읽는다.
- */
-function barMode(size: { w: number; h: number }, showList: boolean) {
-  const gridH = size.h - 26 /* nav */ - 16 /* 요일 */ - (showList ? 76 : 0);
-  const rowH = gridH / 6;
-  const full = Math.max(0, Math.min(4, Math.floor((rowH - NUM_H) / (BAR_FULL.h + BAR_FULL.gap))));
-  if (size.w >= 280 && full >= 1) return { thin: false, lanes: full, ...BAR_FULL };
-  return { thin: true, lanes: 3, ...BAR_THIN };
-}
+
 
 export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
   const [cursor, setCursor] = useState(() => startOfMonth(new Date()));
@@ -109,8 +98,19 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
   const gridStart = startOfWeek(cursor, { weekStartsOn });
   const weeks = Array.from({ length: 6 }, (_, w) => Array.from({ length: 7 }, (_, d) => addDays(gridStart, w * 7 + d)));
 
-  const view = settings.view === "month" || settings.view === "agenda" ? settings.view
-    : size.w < AGENDA_BELOW.w || size.h < AGENDA_BELOW.h ? "agenda" : "month";
+  const [rootRef, root] = useBox<HTMLDivElement>(size);
+  const [weeksRef, weeksBox, weeksMeasured, weeksScale] = useBox<HTMLDivElement>({ w: size.w, h: size.h / 2 });
+  /** 월간이 안 들어갔던 카드 크기 — 이보다 커지기 전에는 목록을 지킨다 */
+  const [agendaAt, setAgendaAt] = useState<{ w: number; h: number } | null>(null);
+  const autoView = agendaAt && root.w <= agendaAt.w && root.h <= agendaAt.h ? "agenda" : "month";
+  const view = settings.view === "month" || settings.view === "agenda" ? settings.view : autoView;
+  useLayoutEffect(() => {
+    if (settings.view === "month" || settings.view === "agenda") return; // 고른 보기는 그대로
+    if (view === "month" && weeksMeasured && !monthFits(weeksBox, weeksScale)) setAgendaAt(root);
+    else if (view === "agenda" && agendaAt && (root.w > agendaAt.w || root.h > agendaAt.h)) setAgendaAt(null);
+  }, [settings.view, view, weeksBox, weeksMeasured, weeksScale, root, agendaAt]);
+  // 고른 날 목록: 통째로 들어갈 때만 — 안 들어가면 칸째 접고 그 높이를 달력이 가져간다
+  const [restRef, restOff] = useFitRest<HTMLDivElement>();
 
   const reload = useCallback(async () => {
     // 목록 보기는 오늘부터 한 달을 본다 — 이미 시작한 여러 날 일정도 겹침 조회로 함께 온다
@@ -126,8 +126,7 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
   // 끄는 동안에는 그 회차만 미리보기로 바꿔 그린다
   const shown = preview ? events.map((e) => (occKey(e) === preview.key ? preview.ev : e)) : events;
   const selectedEvents = eventsOnDay(shown, selected);
-  const showList = size.h >= 300;
-  const bar = barMode(size, showList);
+  const bar = barMode(weeksBox);
 
   const openEvent = (ev: CalendarEvent | null) => { setError(null); setEditing(ev); setOrigin(ev); };
   const closeEditor = () => { setEditing(null); setOrigin(null); setError(null); };
@@ -301,9 +300,10 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
   );
 
   if (view === "agenda") {
-    const items = agenda(events, today, Math.max(1, Math.floor((size.h - 34) / 22)));
+    // 몇 개를 보일지 높이로 세지 않는다 — 넉넉히 그리고 목록이 스크롤한다
+    const items = agenda(events, today, 30);
     return (
-      <div className="cal cal-agenda">
+      <div className="cal cal-agenda" ref={rootRef}>
         <div className="cal-list-head">
           <span>다가오는 일정</span>
           <button onClick={() => openNew(today)} aria-label="일정 추가">＋</button>
@@ -328,7 +328,7 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
   }
 
   return (
-    <div className="cal">
+    <div className="cal" ref={rootRef}>
       <div className="cal-nav">
         <button onClick={() => setCursor(subMonths(cursor, 1))} aria-label="이전 달">‹</button>
         <button className="cal-month" onClick={() => { setCursor(startOfMonth(keyToDate(today))); setSelected(today); }}>
@@ -349,7 +349,7 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
         ))}
       </div>
 
-      <div className={`cal-weeks ${bar.thin ? "thin" : ""}`} onPointerMove={onGridMove}
+      <div ref={weeksRef} className={`cal-weeks ${bar.thin ? "thin" : ""}`} onPointerMove={onGridMove}
         style={{ ["--lanes" as string]: bar.lanes, ["--bar-h" as string]: `${bar.h}px`, ["--bar-gap" as string]: `${bar.gap}px`, ["--num-h" as string]: `${NUM_H}px` }}>
         {weeks.map((week) => {
           const wk = dayKey(week[0]);
@@ -403,7 +403,8 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
         })}
       </div>
 
-      {showList && (
+      {/* 고른 날의 일정 — 높이 문턱 대신 `.fit-rest`: 들어갈 자리가 있을 때만(Fill.css) */}
+      <div ref={restRef} className={`fit-rest ${restOff ? "fit-rest-off" : ""}`}>
         <div className="cal-list">
           <div className="cal-list-head">
             <span>{format(keyToDate(selected), "M월 d일 (EEE)", { locale: ko })}</span>
@@ -424,7 +425,7 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
             );
           })}
         </div>
-      )}
+      </div>
 
       {editor}
       {scopeDialog}

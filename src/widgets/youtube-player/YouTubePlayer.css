@@ -4,7 +4,8 @@
   background: transparent; border: 0; color: var(--text); border-radius: 8px;
   min-width: 32px; height: 28px; display: inline-flex; align-items: center; justify-content: center; font-size: var(--fs-sub);
 }
-.ytp-bar button:hover { background: var(--fill-hover); }
+.ytp-bar button:hover:not(:disabled) { background: var(--fill-hover); }
+.ytp-bar button:disabled { color: var(--text-dim); opacity: .45; cursor: default; }
 .ytp-bar button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .ytp-brand { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: var(--fs-meta); white-space: nowrap; overflow: hidden; }
 .ytp-logo { color: var(--brand-youtube); font-size: var(--fs-micro); }
@@ -12,6 +13,17 @@
 .ytp-view { position: relative; flex: 1 1 auto; min-height: 0; border-radius: 6px; background: var(--fill); overflow: hidden; }
 .ytp-placeholder { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 8px; }
 .ytp-placeholder .ytp-logo { font-size: 22px; }
+/* 꺼진 상태: ▶ 시작 — 위젯에서 가장 먼저 눈에 들어와야 하는 하나라 크고 둥글게. 터치 타깃 44px 이상 */
+.ytp-off { gap: 10px; font-size: var(--fs-meta); line-height: 1.5; }
+.ytp-start {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 20px; border-radius: 999px;
+  border: 0; background: var(--brand-youtube); color: var(--on-light); font-size: var(--fs-sub); font-weight: var(--fw-bold);
+  cursor: pointer; transition: transform var(--dur-fast) var(--ease), filter var(--dur-fast) var(--ease);
+}
+.ytp-start:hover { filter: brightness(1.08); }
+.ytp-start:active { transform: scale(.97); }
+.ytp-start:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.ytp-start-icon { font-size: var(--fs-label); }
 .ytp-error { color: var(--danger); font-size: var(--fs-meta); }
 /* 소리: 🔊 + 막대(+ 숫자). 막대는 남는 폭을 나눠 갖되 너무 좁아지지 않게 */
 .ytp-volume { display: inline-flex; align-items: center; gap: 4px; flex: 0 1 150px; min-width: 72px; margin-left: 4px; }

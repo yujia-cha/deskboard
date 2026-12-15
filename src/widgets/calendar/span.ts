@@ -24,6 +24,12 @@ export interface SpanEvent {
   /** 반복 회차일 때만 — 원본의 시작·종료 */
   series_starts_at?: string;
   series_ends_at?: string;
+  /** "google" = 구글 캘린더에서 읽어 온 일정(읽기 전용). 로컬 일정은 비어 있다. */
+  source?: string;
+  /** 구글 일정을 구글 캘린더에서 여는 링크 (https 만 온다) */
+  html_link?: string;
+  /** 구글 일정이 속한 캘린더 이름 */
+  calendar_name?: string;
 }
 
 /** 화면에서 회차를 가리키는 열쇠 — 반복 회차는 id 가 같으므로 시작을 붙인다. */

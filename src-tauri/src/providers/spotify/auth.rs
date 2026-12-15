@@ -5,9 +5,9 @@ pub use crate::providers::oauth::{pkce_pair, random_state};
 use crate::providers::secrets;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const SCOPES: &str = "user-read-playback-state user-modify-playback-state user-read-currently-playing playlist-read-private playlist-read-collaborative user-read-private";
 pub const DEFAULT_REDIRECT_URI: &str = "http://127.0.0.1:8888/callback";
@@ -81,48 +81,17 @@ pub fn authorize_url(client_id: &str, redirect_uri: &str, state: &str, challenge
     u.to_string()
 }
 
-const DONE_PAGE: &str = r#"<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>deskboard</title></head>
-<body style="font-family:sans-serif;background:#121212;color:#eee;display:flex;align-items:center;justify-content:center;height:100vh">
-<div style="text-align:center"><h2 style="color:#1ED760">{title}</h2><p>{message}</p></div></body></html>"#;
-
 /// 루프백 서버를 띄우고 리다이렉트를 기다린다. 취소/타임아웃 시 즉시 포트를 놓는다.
 pub fn wait_for_callback(host: &str, port: u16, expected_state: &str, cancel: Arc<AtomicBool>) -> Result<String, AuthError> {
+    use crate::providers::oauth::{wait_for_code, CallbackError};
     let server = tiny_http::Server::http((host, port))
         .map_err(|e| AuthError::Invalid(format!("{host}:{port} 를 열 수 없습니다. 다른 프로그램이 쓰고 있는지 확인하세요 ({e})")))?;
-    let deadline = Instant::now() + LOGIN_TIMEOUT;
-    loop {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(AuthError::Cancelled);
-        }
-        if Instant::now() >= deadline {
-            return Err(AuthError::Timeout);
-        }
-        let Some(req) = server.recv_timeout(Duration::from_millis(200))? else { continue };
-        let url = url::Url::parse(&format!("http://x{}", req.url())).ok();
-        let q = |k: &str| url.as_ref().and_then(|u| u.query_pairs().find(|(a, _)| a == k).map(|(_, v)| v.to_string()));
-        let code = q("code");
-        let error = q("error");
-        let state = q("state");
-
-        let (title, msg, outcome) = if let Some(code) = code {
-            if state.as_deref() != Some(expected_state) {
-                ("로그인 실패", "state 값이 일치하지 않습니다. 다시 시도하세요.".to_string(), Some(Err(AuthError::Invalid("state 불일치".into()))))
-            } else {
-                ("로그인 완료", "deskboard 로 돌아가세요. 이 창은 닫아도 됩니다.".to_string(), Some(Ok(code)))
-            }
-        } else if let Some(err) = error {
-            ("로그인 실패", format!("승인이 거부되었습니다 ({err})."), Some(Err(AuthError::Invalid(format!("승인 거부: {err}")))))
-        } else {
-            ("deskboard", "인증 대기 중...".to_string(), None) // favicon 등
-        };
-        let body = DONE_PAGE.replace("{title}", title).replace("{message}", &msg);
-        let resp = tiny_http::Response::from_string(body)
-            .with_header(tiny_http::Header::from_bytes("Content-Type", "text/html; charset=utf-8").unwrap());
-        let _ = req.respond(resp);
-        if let Some(o) = outcome {
-            return o;
-        }
-    }
+    wait_for_code(&server, expected_state, &cancel, LOGIN_TIMEOUT, "#1ED760").map_err(|e| match e {
+        CallbackError::Cancelled => AuthError::Cancelled,
+        CallbackError::Timeout => AuthError::Timeout,
+        CallbackError::Rejected(m) => AuthError::Invalid(m),
+        CallbackError::Io(e) => AuthError::Io(e),
+    })
 }
 
 #[derive(Deserialize)]
@@ -206,6 +175,7 @@ pub fn save(path: &Path, f: &AuthFile) -> Result<(), AuthError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::Ordering;
 
     #[test]
     fn redirect_must_be_loopback() {

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Donut } from "../../components/Donut";
 import { useSettings } from "../../core/settings";
+import { useFitRest } from "../../core/useFitRest";
 import {
   daysAgo, duration, durationShort, hhmm, localDay, parseExtras,
   pickTracked, prettyExe, share, sliceColor, useSessions, useUsage,
@@ -23,13 +24,14 @@ export interface PlaytimeSettings extends Record<string, unknown> {
  * 게임만 따로, 앱만 따로 두 위젯으로 나누면 같은 데이터를 두 번 보게 된다.
  * 하나로 합치고 "무엇을 셀지"만 사용자가 정하게 했다.
  */
-export function Playtime({ instanceId, settings, size, editing }: WidgetProps<PlaytimeSettings>) {
+export function Playtime({ instanceId, settings, editing }: WidgetProps<PlaytimeSettings>) {
   const update = useSettings((s) => s.updateWidgetSettings);
   const today = localDay();
   const from = settings.range === "week" ? daysAgo(6) : today;
   const { data, error } = useUsage(from, today);
   const { data: sessions } = useSessions(today, 12);
   const [picking, setPicking] = useState(false);
+  const [restRef, restOff] = useFitRest<HTMLDivElement>(); // 목록 칸: 통째로 들어갈 때만
 
   const extras = parseExtras(String(settings.extra ?? ""));
 
@@ -47,11 +49,10 @@ export function Playtime({ instanceId, settings, size, editing }: WidgetProps<Pl
     ...(restSeconds > 0 ? [{ value: restSeconds, color: "var(--track)", label: "그 외" }] : []),
   ];
 
-  const ring = Math.max(52, Math.min(size.h - 26, size.w * 0.38, 120));
-  const showDonut = size.w >= 220 && size.h >= 110;
   const trackedSessions = (sessions ?? []).filter((s) =>
     s.category === "game" || extras.includes(s.exe.toLowerCase()));
-  const showSessions = settings.showSessions && size.h >= 210 && trackedSessions.length > 0;
+  // 높이 문턱 대신 `.fit-rest` — 통째로 들어갈 때만 보인다(Fill.css)
+  const showSessions = settings.showSessions && trackedSessions.length > 0;
 
   // --- 등록 화면 ---
   if (picking) {
@@ -77,10 +78,9 @@ export function Playtime({ instanceId, settings, size, editing }: WidgetProps<Pl
   return (
     <div className="pt">
       <div className="pt-main">
-        {showDonut && (
-          <Donut slices={slices} size={ring} stroke={Math.max(8, ring * 0.15)}
-            center={durationShort(total)} sub={settings.range === "week" ? "7일" : "오늘"} />
-        )}
+        {/* 도넛 크기는 줄 높이에서 나온다(너비 40% 상한) — 좁아도 숨기지 않고 작아진다 */}
+        <Donut slices={slices}
+          center={durationShort(total)} sub={settings.range === "week" ? "7일" : "오늘"} />
         <div className="pt-legend">
           {top.map((r, i) => (
             <div className="pt-item" key={r.exe} title={`${r.exe} · ${duration(r.seconds)}`}>
@@ -102,7 +102,8 @@ export function Playtime({ instanceId, settings, size, editing }: WidgetProps<Pl
       </div>
 
       {showSessions && (
-        <div className="pt-sessions">
+        <div ref={restRef} className={`fit-rest pt-rest ${restOff ? "fit-rest-off" : ""}`}>
+          <div className="pt-sessions">
           {trackedSessions.slice(0, 3).map((s, i) => (
             <div className="pt-session" key={i}>
               <span className="dim">{hhmm(s.started_at)}–{hhmm(s.ended_at)}</span>
@@ -110,6 +111,7 @@ export function Playtime({ instanceId, settings, size, editing }: WidgetProps<Pl
               <span className="dim">{durationShort(s.seconds)}</span>
             </div>
           ))}
+          </div>
         </div>
       )}
 

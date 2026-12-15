@@ -1,3 +1,6 @@
+import type { ReactNode } from "react";
+import "./Fill.css";
+
 /**
  * 도넛 차트. `Gauge` 와 같은 SVG 원호 방식인데 여러 조각을 잇는다.
  *
@@ -10,7 +13,11 @@ export interface Slice {
   label: string;
 }
 
-export function Donut({ slices, size = 96, stroke = 12, center, sub }: {
+/**
+ * `size` 를 주면 그 크기(px)로, 안 주면 **줄 높이를 채운다**(`Fill.css` 의 `.fill-side`) —
+ * 가로 flex 줄 안에 놓고, 정사각형 너비는 늘어난 높이에서 나온다.
+ */
+export function Donut({ slices, size: sizeProp, stroke: strokeProp, center, sub }: {
   slices: Slice[];
   size?: number;
   stroke?: number;
@@ -19,6 +26,9 @@ export function Donut({ slices, size = 96, stroke = 12, center, sub }: {
   /** 가운데 작은 글자 */
   sub?: string;
 }) {
+  const fill = sizeProp === undefined;
+  const size = sizeProp ?? 100; // 채우기 모드에서는 viewBox 단위
+  const stroke = strokeProp ?? (fill ? 15 : 12);
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
   const total = slices.reduce((n, s) => n + Math.max(0, s.value), 0);
@@ -35,8 +45,11 @@ export function Donut({ slices, size = 96, stroke = 12, center, sub }: {
     });
 
   return (
-    <div className="donut" style={{ width: size, height: size }}>
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+    <div className={fill ? "donut fill-side" : "donut"} style={fill ? undefined : { width: size, height: size }}>
+      <Square fill={fill}>
+      {/* 채우기 모드의 크기는 CSS(.fill-square > svg)가 정한다 — width="100%" 속성을 주면 카드 배율(zoom) 아래에서
+          원이 상자보다 크게 그려져 아래가 잘렸다. Gauge 와 같은 방식 */}
+      <svg width={fill ? undefined : size} height={fill ? undefined : size} viewBox={`0 0 ${size} ${size}`} style={fill ? { display: "block" } : undefined}>
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--track)" strokeWidth={stroke} />
         {drawn.map((s, i) => (
           <circle
@@ -60,6 +73,11 @@ export function Donut({ slices, size = 96, stroke = 12, center, sub }: {
             fill="var(--text-dim)" fontSize={size * 0.12}>{sub}</text>
         )}
       </svg>
+      </Square>
     </div>
   );
+}
+
+function Square({ fill, children }: { fill: boolean; children: ReactNode }) {
+  return fill ? <div className="fill-square">{children}</div> : <>{children}</>;
 }

@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import type { WidgetProps } from "../types";
-import { DotDigits, fitCell, type GridStyle } from "./DotDigits";
+import { DotDigits, layoutDigits, type GridStyle } from "./DotDigits";
 import { WordClock } from "./WordClock";
 import { BinaryClock, FibonacciClock } from "./OddClocks";
+import { useBox } from "../../core/useBox";
 import "./Clock.css";
 
 export type DigitStyle = GridStyle | "system" | "word" | "binary" | "fibonacci";
@@ -18,6 +19,7 @@ const isGrid = (s: DigitStyle): s is GridStyle => (GRID_STYLES as string[]).incl
 
 export function Clock({ settings, size }: WidgetProps<ClockSettings>) {
   const [now, setNow] = useState(() => new Date());
+  const [faceRef, face] = useBox<HTMLDivElement>({ w: size.w, h: size.h * 0.7 });
   // 5분 단위로만 바뀌는 시계들은 자주 깨울 필요가 없다.
   const coarse = settings.digitStyle === "word" || settings.digitStyle === "fibonacci";
   useEffect(() => {
@@ -55,30 +57,37 @@ export function Clock({ settings, size }: WidgetProps<ClockSettings>) {
         + (settings.hour12 ? " " + new Intl.DateTimeFormat("en-US", { hour: "numeric", hour12: true, timeZone: tz }).format(now).replace(/[^AP]*([AP]M)/i, "$1") : "");
   } catch { time = "시간대 오류"; }
 
-  const dateH = date ? 22 : 0;
-  const faceH = size.h - dateH - 8;
+  // 숫자 칸 크기는 날짜 줄 높이를 숫자로 빼서 추정하지 않는다 — 날짜 줄이 제 높이를 쓰고 남은
+  // 칸(.clock-face)을 실제로 잰다. 날짜 형식·글꼴이 바뀌어도 그대로 맞는다.
+  const faceW = face.w, faceH = face.h;
   const dateEl = date && <div className={`clock-date ${settings.dateFormat === "mono" ? "mono" : ""}`}>{date}</div>;
 
   // --- 숫자가 아닌 시계들 ---
   if (settings.digitStyle === "word")
     return (
       <div className="clock">
-        <WordClock date={local} lang={settings.wordLang === "ko" ? "ko" : "en"}
-          size={{ w: size.w, h: faceH }} color={color} />
+        <div className="clock-face" ref={faceRef}>
+          <WordClock date={local} lang={settings.wordLang === "ko" ? "ko" : "en"}
+            size={{ w: faceW, h: faceH }} color={color} />
+        </div>
         {dateEl}
       </div>
     );
   if (settings.digitStyle === "binary")
     return (
       <div className="clock">
-        <BinaryClock date={local} size={{ w: size.w, h: faceH }} seconds={settings.seconds} color={color} />
+        <div className="clock-face" ref={faceRef}>
+          <BinaryClock date={local} size={{ w: faceW, h: faceH }} seconds={settings.seconds} color={color} />
+        </div>
         {dateEl}
       </div>
     );
   if (settings.digitStyle === "fibonacci")
     return (
       <div className="clock">
-        <FibonacciClock date={local} size={{ w: size.w, h: faceH }} color={color} />
+        <div className="clock-face" ref={faceRef}>
+          <FibonacciClock date={local} size={{ w: faceW, h: faceH }} color={color} />
+        </div>
         {dateEl}
       </div>
     );
@@ -90,24 +99,37 @@ export function Clock({ settings, size }: WidgetProps<ClockSettings>) {
   if (isGrid(settings.digitStyle) && /^[\d: ]+$/.test(digits)) {
     const style = settings.digitStyle;
     const showAmPm = !!m && settings.dateFormat !== "mono";
-    const cell = fitCell(digits, size.w - 8 - (showAmPm ? 28 : 0), faceH, style);
+    // 카드 모양에 맞춰 한 줄/두 줄 중 숫자가 더 크게 나오는 쪽을 고른다 — 정사각형·세로 카드에서
+    // 한 줄이면 너비에 막혀 위아래가 텅 비었다. 크기는 지금 카드 크기로 매번 계산한다.
+    const { lines, cell } = layoutDigits(digits, faceW - (showAmPm ? 28 : 0), faceH, style);
+    const dot = settings.dotChar?.trim() || "■";
     return (
       <div className={`clock clock-${style}`}>
+        <div className="clock-face" ref={faceRef}>
         <div className="clock-dots">
-          <DotDigits text={digits} cell={cell} style={style} dot={settings.dotChar?.trim() || "■"}
-            color={color} glow={(settings.glow ?? 60) / 100} />
+          {lines.length === 1
+            ? <DotDigits text={lines[0]} cell={cell} style={style} dot={dot} color={color} glow={(settings.glow ?? 60) / 100} />
+            : (
+              <div className="clock-lines" style={{ gap: cell * 2 }}>
+                {lines.map((l, i) => <DotDigits key={i} text={l} cell={cell} style={style} dot={dot} color={color} glow={(settings.glow ?? 60) / 100} />)}
+              </div>
+            )}
           {showAmPm && <span className="clock-ampm">{m![2].toUpperCase()}</span>}
+        </div>
         </div>
         {dateEl}
       </div>
     );
   }
 
-  const fontSize = Math.min(faceH * 0.9, size.w / (settings.seconds ? 4.6 : 3.2) / (settings.hour12 ? 1.25 : 1));
+  const fontSize = Math.min(faceH * 0.9, faceW / (settings.seconds ? 4.6 : 3.2) / (settings.hour12 ? 1.25 : 1));
   return (
     <div className="clock">
-      <div className="clock-time" style={{ fontSize }}>{time}</div>
+      <div className="clock-face" ref={faceRef}>
+        <div className="clock-time" style={{ fontSize }}>{time}</div>
+      </div>
       {dateEl}
     </div>
   );
 }
+

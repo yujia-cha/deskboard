@@ -1,6 +1,7 @@
 .sysmon { height: 100%; display: flex; flex-direction: column; gap: 8px; }
-.sysmon-gauges { display: flex; justify-content: space-around; align-items: flex-start; flex: 0 0 auto; }
-.sysmon-item { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+/* 게이지 줄이 주인공 — 다른 섹션이 제 내용만큼 쓰고 남은 높이를 전부 받는다(Fill.css) */
+.sysmon-gauges { display: flex; gap: 8px; align-items: stretch; flex: 1 1 0; }
+.sysmon-item .fill-slot { --fill-min: 56px; } /* 섹션을 다 켜도 게이지는 이보다 작아지지 않는다 — 넘치면 카드가 내용 배율을 줄인다 */
 .sysmon-meta { font-size: var(--fs-label); min-height: 16px; }
 .gauge { display: flex; flex-direction: column; align-items: center; }
 .gauge-label { font-size: var(--fs-label); color: var(--text-dim); margin-top: 2px; }
@@ -10,7 +11,7 @@
 .temp.hot { color: var(--danger); }
 .sysmon-cores { display: flex; align-items: flex-end; gap: 2px; height: 22px; flex: 0 0 auto; }
 .sysmon-cores .core { flex: 1; background: var(--accent); opacity: .7; border-radius: 2px 2px 0 0; transition: height .5s; }
-.sysmon-history { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; }
+.sysmon-history { flex: 0 0 auto; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; }
 .sysmon-disks { display: flex; flex-direction: column; gap: 4px; flex: 0 0 auto; }
 .sysmon-disk { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; font-size: var(--fs-meta); }
 .sysmon-disk-label { font-weight: var(--fw-title); }

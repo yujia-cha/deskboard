@@ -1,5 +1,6 @@
 .pt { position: relative; height: 100%; display: flex; flex-direction: column; gap: 6px; justify-content: center; font-size: var(--fs-label); }
-.pt-main { display: flex; align-items: center; gap: 12px; min-height: 0; }
+/* 도넛 줄이 남은 높이를 받고 도넛이 그 높이만큼 커진다(Fill.css) */
+.pt-main { --fill-max-w: 40%; display: flex; align-items: center; gap: 12px; flex: 1 1 auto; min-height: 0; }
 .pt-legend { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .pt-item { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto auto; align-items: baseline; gap: 6px; font-size: var(--fs-meta); }
 .pt-dot { width: 8px; height: 8px; border-radius: 50%; align-self: center; }
@@ -19,7 +20,7 @@
 }
 .pt-edit:hover, .pt-empty .link:hover, .pt-pick-head .link:hover { color: var(--accent); }
 /* 평소에는 자리만 지키고 있다가 커서를 올리면 보인다 (편집 모드에서는 항상) */
-/* 커서를 올릴 때만 보이는 버튼이 한 줄을 늘 차지해 아래가 비어 보였다 → 오른쪽 아래에 띄운다 */
+/* 커서를 올릴 때만 보이는 버튼이 한 줄을 늘 차지해 아래가 비어 보였다 → 흐름 밖, 오른쪽 아래 */
 .pt-edit { position: absolute; right: 0; bottom: 0; opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .pt:hover .pt-edit, .pt-edit.always, .pt-edit:focus-visible { opacity: 1; }
 
@@ -60,4 +61,3 @@
   font-size: var(--fs-meta); line-height: 1; border-radius: 4px;
 }
 .pt-row-game:hover { color: var(--text); }
-.pt-main .donut { flex: 0 0 auto; }

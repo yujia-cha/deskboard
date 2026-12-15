@@ -47,7 +47,6 @@ export function Playtime({ instanceId, settings, size, editing }: WidgetProps<Pl
     ...(restSeconds > 0 ? [{ value: restSeconds, color: "var(--track)", label: "그 외" }] : []),
   ];
 
-  const ring = Math.max(52, Math.min(size.h - 30, size.w * 0.42, 170));
   const showDonut = size.w >= 220 && size.h >= 110;
   const trackedSessions = (sessions ?? []).filter((s) =>
     s.category === "game" || extras.includes(s.exe.toLowerCase()));
@@ -78,7 +77,7 @@ export function Playtime({ instanceId, settings, size, editing }: WidgetProps<Pl
     <div className="pt">
       <div className="pt-main">
         {showDonut && (
-          <Donut slices={slices} size={ring} stroke={Math.max(8, ring * 0.15)}
+          <Donut slices={slices}
             center={durationShort(total)} sub={settings.range === "week" ? "7일" : "오늘"} />
         )}
         <div className="pt-legend">

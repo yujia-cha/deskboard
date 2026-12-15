@@ -1,14 +1,24 @@
 /** 원형 게이지 (0~100). 값에 따라 ok/warn/danger 색으로 바뀐다. */
-export function Gauge({ value, label, sub, size = 84, stroke = 8 }: {
+import type { ReactNode } from "react";
+import "./Fill.css";
+
+/**
+ * `size` 를 주면 그 크기(px)로, 안 주면 **남은 칸을 채운다**(`Fill.css`) — 부모가 세로 flex 여야 한다.
+ */
+export function Gauge({ value, label, sub, size, stroke }: {
   value: number | null; label: string; sub?: string; size?: number; stroke?: number;
 }) {
+  const fill = size === undefined;
+  if (fill) { size = 100; stroke = stroke ?? 9; } // viewBox 단위 — 화면 크기는 칸이 정한다
+  size = size ?? 84; stroke = stroke ?? 8;
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
   const v = value == null ? 0 : Math.max(0, Math.min(100, value));
   const color = v >= 90 ? "var(--danger)" : v >= 70 ? "var(--warn)" : "var(--accent)";
   return (
-    <div className="gauge" style={{ width: size }}>
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+    <div className={fill ? "gauge gauge-fill" : "gauge"} style={fill ? undefined : { width: size }}>
+      <Slot fill={fill}>
+      <svg width={fill ? undefined : size} height={fill ? undefined : size} viewBox={`0 0 ${size} ${size}`}>
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--track)" strokeWidth={stroke} />
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke}
           strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - v / 100)}
@@ -16,8 +26,13 @@ export function Gauge({ value, label, sub, size = 84, stroke = 8 }: {
         <text x="50%" y="50%" textAnchor="middle" dominantBaseline="central" fill="var(--text)"
           fontSize={size * 0.24} fontWeight={500}>{value == null ? "—" : `${Math.round(v)}%`}</text>
       </svg>
+      </Slot>
       <div className="gauge-label">{label}</div>
       {sub && <div className="gauge-sub">{sub}</div>}
     </div>
   );
+}
+
+function Slot({ fill, children }: { fill: boolean; children: ReactNode }) {
+  return fill ? <div className="fill-slot"><div className="fill-square">{children}</div></div> : <>{children}</>;
 }

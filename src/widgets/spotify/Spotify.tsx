@@ -8,6 +8,7 @@ import { SeekBar } from "../../components/SeekBar";
 import type { WidgetProps } from "../types";
 import { VolumeControl } from "./VolumeControl";
 import { clampVolume, toggleMute } from "./volume";
+import "../../components/Fill.css";
 import "./Spotify.css";
 
 export interface SpotifySettings extends Record<string, unknown> {
@@ -97,19 +98,16 @@ export function Spotify({ instanceId, settings, size }: WidgetProps<SpotifySetti
   if (!status.logged_in) return <Login status={status} />;
 
   const compact = size.h < 170;
-  // 앨범 아트가 주인공 — 목록·안내 줄이 쓰고 남은 높이를 가져간다(예전엔 96px 에서 멈춰 목록 아래가 비었다).
-  // 목록은 실제 개수만큼만 자리를 잡는다(최대 5줄, 넘치면 스크롤).
-  const listH = !compact && settings.showPlaylists ? Math.min(Math.max(playlists.length, 1), 5) * 34 + 10 : 0;
-  const noteH = (error || !status.premium) ? 24 : 0;
-  const artSize = Math.max(48, Math.min(180, size.w * 0.42, size.h - listH - noteH - 8));
-  const big = artSize >= 120;
 
   return (
-    <div className={`sp ${big ? "sp-big" : ""}`}>
+    <div className="sp">
       <div className="sp-now">
         {settings.showArt && (
-          <div className="sp-art" style={{ width: artSize, height: artSize }}>
-            {playback?.art_url ? <img src={playback.art_url} alt="" /> : <span>♪</span>}
+          // 크기는 줄 높이에서 나온다 — 목록·안내 문구가 쓰고 남은 높이(Fill.css)
+          <div className="sp-art-slot fill-side">
+            <div className="sp-art fill-square">
+              {playback?.art_url ? <img src={playback.art_url} alt="" /> : <span>♪</span>}
+            </div>
           </div>
         )}
         <div className="sp-info">

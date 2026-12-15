@@ -4,6 +4,7 @@ import { invokeInOrder, useProviderData } from "../../core/ipc";
 import { SeekBar } from "../../components/SeekBar";
 import type { WidgetProps } from "../types";
 import { classify, pickSession, toTimeline, type MediaSession, type SourceFilter } from "./session";
+import "../../components/Fill.css";
 import "./YouTubeNow.css";
 
 export interface YouTubeNowSettings extends Record<string, unknown> {
@@ -16,7 +17,7 @@ export interface YouTubeNowSettings extends Record<string, unknown> {
  * 데이터는 Windows 미디어 세션(`providers/media`)에서 온다. 로그인·키가 필요 없다.
  * 영상을 **보는** 것은 YouTube 플레이어 위젯의 몫이고, 그 위젯이 트는 것은 여기서 빠진다(`session.ts::SELF`).
  */
-export function YouTubeNow({ settings, size }: WidgetProps<YouTubeNowSettings>) {
+export function YouTubeNow({ settings }: WidgetProps<YouTubeNowSettings>) {
   const sessions = useProviderData<MediaSession[]>("media://update", "media_now");
   const [error, setError] = useState<string | null>(null);
 
@@ -49,7 +50,6 @@ export function YouTubeNow({ settings, size }: WidgetProps<YouTubeNowSettings>) 
     await invoke("media_seek", { appId, positionMs: Math.round(positionMs) });
   };
   const source = classify(appId);
-  const artSize = Math.max(48, Math.min(160, size.w * 0.4, size.h - 26));
   const subtitle = [session.artist, session.album].filter(Boolean).join(" · ");
 
   return (
@@ -59,8 +59,10 @@ export function YouTubeNow({ settings, size }: WidgetProps<YouTubeNowSettings>) 
       </div>
       <div className="yt-now">
         {settings.showArt && (
-          <div className="yt-art" style={{ width: artSize, height: artSize }}>
-            {session.thumb ? <img src={session.thumb} alt="" /> : <span aria-hidden>♪</span>}
+          <div className="yt-art-slot fill-side">
+            <div className="yt-art fill-square">
+              {session.thumb ? <img src={session.thumb} alt="" /> : <span aria-hidden>♪</span>}
+            </div>
           </div>
         )}
         <div className="yt-info">

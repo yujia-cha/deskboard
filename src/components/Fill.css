@@ -1,0 +1,24 @@
+/*
+ * 남은 칸 채우기 — 위젯의 "주인공"(게이지·도넛·앨범 아트)이 쓰고 남은 자리를 가져가게 한다.
+ *
+ * 크기를 숫자로 추정하지 않는다. 다른 줄(라벨·목록·버튼)은 제 내용만큼 자리를 잡고,
+ * 칸(.fill-slot)이 flex 로 나머지를 받은 뒤 그 칸의 짧은 변에 맞춘 정사각형을 그린다.
+ * 그래서 줄이 늘거나 줄어도(디스크 추가, 오류 문구, 목록 개수) 다시 계산할 것이 없다.
+ *
+ * - 세로로 쌓는 곳: 칸이 컨테이너(container-type: size)라 `cqw`/`cqh` 로 짧은 변을 읽는다.
+ * - 가로로 놓는 곳(아트 + 곡 정보): .fill-side — 줄 높이에 맞춰 늘어난 높이로 너비를 정한다
+ *   (aspect-ratio 는 늘어난 교차축 크기를 확정 크기로 본다).
+ */
+.fill-slot {
+  flex: 1 1 0; min-width: 0; min-height: var(--fill-min, 40px);
+  align-self: stretch; /* 크기 격리라 제 내용 너비가 0 — 부모가 가운데 정렬이어도 폭을 채워야 한다 */
+  container-type: size; display: grid; place-items: center;
+}
+.fill-square { width: min(100cqw, 100cqh); aspect-ratio: 1; }
+.fill-square > svg { display: block; width: 100%; height: 100%; }
+
+.fill-side {
+  flex: 0 0 auto; align-self: stretch; aspect-ratio: 1;
+  min-height: var(--fill-min, 48px); max-width: var(--fill-max-w, 45%);
+  container-type: size; display: grid; place-items: center; /* 너비가 막히면 안의 정사각형이 가운데 선다 */
+}

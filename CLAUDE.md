@@ -20,6 +20,10 @@ Windows 바탕화면에 상주하는 개인 위젯 대시보드 (Tauri 2 + React
 | `github` | `providers/github` | 기여도 잔디(1년)·리뷰 요청·담당 이슈·미확인 알림, 그리고 등록한 저장소(8개)마다 열린 PR/이슈·내 차례인 것·그 저장소 알림·기본 브랜치 CI. **주기마다 호출은 두 번뿐** — GraphQL 하나(`parse::build_query`, 저장소는 `r0:` `r1:` 별칭으로 나란히)와 REST `/notifications` 하나(GraphQL 에 알림 API 가 없다). 저장소를 늘려도 호출 수는 그대로다. 위젯이 여럿이면 프론트가 목록을 합쳐 보내고(`github/active.ts`, 상한 8개는 합친 목록에) 각 위젯은 자기 저장소만 그린다. classic PAT 에 `repo`·`notifications`·**`read:user`**(잔디) 필요. PAT 는 **DPAPI 로 암호화**해 `github.dat` 에 (`providers/secrets`) |
 | `folder` | `providers/folders` | 디스코드식 바로가기 폴더. 인스턴스당 실제 디렉터리 1개. **`settings.source` 가 두 가지를 가른다** — `managed`(전용 폴더를 `%APPDATA%/com.user.deskboard/folders/<instanceId>` 에 만들어 쓴다. `dir` 은 쓰지 않고 저장도 하지 않는다)와 `link`(사용자가 고른 기존 폴더. **없으면 만들지 않고** 위젯이 이유를 보여준다). 드롭 시 이동/복사, `IShellItemImageFactory` 로 아이콘 추출, `notify` 로 변경 감지. **새로 놓으면**(`FolderAddFlow`) "새 폴더 만들기(기본 `문서\Deskboard\<이름>`, `folder_create` — 이름 검증·겹치면 `(2)`)" 또는 "기존 폴더 연결" 을 고르고, 둘 다 `link`+`dir` 로 저장한다(옛 버전 호환). `managed` 는 예전 위젯용으로만 남는다. 펼친 팝업 아래에 경로와 [탐색기에서 열기](`folder_open_dir`) |
 
+**위젯 안 배치는 크기 숫자 문턱을 쓰지 않는다** — 요소가 바뀌어도 맞도록 레이아웃이 정한다(`components/Fill.css`):
+주인공(게이지·아트·도넛)은 남은 칸을 채우고, 덤 섹션은 `.fit-rest` + `core/useFitRest`(통째로 들어갈 때만, 아니면 칸째 접음),
+판단이 필요하면 `core/useBox` 로 **실제 크기**를 재서 정한다(예: 캘린더 자동 보기 `calendar/fit.ts`).
+
 새 위젯: [docs/ADDING_A_WIDGET.md](docs/ADDING_A_WIDGET.md) — 폴더 하나 + `registry.ts` 한 줄 (+ Provider).
 `description`(한 줄)을 적으면 설정 "위젯" 탭의 추가 목록에 나온다 — 로그인·키가 필요하면 거기에 적는다.
 
@@ -178,7 +182,7 @@ npm run tauri build    # NSIS 설치 파일 → src-tauri/target/release/bundle/
   (`core/layout.ts` — 격자 맞춤은 끄는 위젯에만 적용하고 그 차이를 전부에 더한다. 각자를 따로 맞추면 간격이 무너진다.
   경계 보정도 묶음 전체로 본다). 원위치는 드래그를 **시작할 때** 찍는다 — 매 프레임 현재 좌표에 더하면 반올림 오차가 쌓인다.
   선택은 저장하지 않고 잠그면 비운다. Esc 는 선택 해제 → 잠금 순으로 한 단계씩.
-- 내용 자동 맞춤: zoom = `contentScale()`(기본 크기 대비 비율, autoScale 꺼지면 1) × 넘침 보정(`WidgetFrame` 이 body 의 scroll/client 비율을 재서 넘치면 축소). 내용이 잘리지 않음을 보장. 위젯은 배율을 뺀 `size` 를 받는다.
+- 내용 자동 맞춤: zoom = `contentScale()`(기본 크기 대비 **면적** 비율의 제곱근 `areaScale`, 0.6~2.5, autoScale 꺼지면 1 — 짧은 변 비율이면 세로·정사각 카드가 글자는 작고 위아래가 비었다) × 넘침 보정(`WidgetFrame` 이 body 의 scroll/client 비율을 재서 넘치면 축소). 내용이 잘리지 않음을 보장. 위젯은 배율을 뺀 `size` 를 받는다.
   내용 여백(`--wpad`)도 카드 크기를 따라간다(짧은 변의 7%, 6~14px). **배율로 나눠서 넣는다** —
   여백은 body 안에 있어 `zoom` 과 함께 커지므로, 안 그러면 크게 키운 위젯만 테두리가 뚱뚱해진다.
 - 크기 조절은 **네 변 + 네 모서리 여덟 방향**이다 (`core/layout::resizeBox`, `WidgetFrame` 의

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useProviderData } from "../../core/ipc";
 import { Gauge } from "../../components/Gauge";
+import { useEqualHeights } from "../../core/useEqualHeights";
 import type { WidgetProps } from "../types";
 import "./ClaudeUsage.css";
 
@@ -48,6 +49,7 @@ export function ClaudeUsage({ settings }: WidgetProps<ClaudeUsageSettings>) {
   const usage = useProviderData<UsageSummary>("claude_usage://update", "get_claude_usage");
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
+  const gaugesRef = useEqualHeights<HTMLDivElement>(".gauge-text"); // 라벨 줄 수가 달라도 게이지가 나란히
 
   if (!limits || limits.fetched_at === 0) return <div className="dim">한도 조회 중…</div>;
   if (!limits.logged_in) return <Login />;
@@ -61,7 +63,7 @@ export function ClaudeUsage({ settings }: WidgetProps<ClaudeUsageSettings>) {
 
   return (
     <div className="cu">
-      <div className="cu-gauges">
+      <div ref={gaugesRef} className="cu-gauges">
         {windows.map(({ key, label, w }) => (
           <div key={key} className="cu-gauge fill-item">
             {/* 크기는 남은 칸에서 나온다(Fill.css) — 라벨·리셋·푸터·비용 줄이 쓰고 남은 높이 */}

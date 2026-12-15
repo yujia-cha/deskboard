@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invokeInOrder, useProviderEvent } from "../../core/ipc";
 import { Gauge } from "../../components/Gauge";
+import { useEqualHeights } from "../../core/useEqualHeights";
 import { Sparkline } from "../../components/Sparkline";
 import type { WidgetProps } from "../types";
 import { formatBytes, formatRate, rateCeiling, shortProcName } from "./format";
@@ -32,6 +33,7 @@ export function SysMon({ settings }: WidgetProps<SysMonSettings>) {
   const hist = useRef<{ cpu: number[]; gpu: number[]; mem: number[]; down: number[]; up: number[] }>(
     { cpu: [], gpu: [], mem: [], down: [], up: [] });
   const [, tick] = useState(0);
+  const gaugesRef = useEqualHeights<HTMLDivElement>(".gauge-text"); // 라벨 줄 수가 달라도 게이지가 나란히
   useEffect(() => {
     if (!s) return;
     const push = (a: number[], v: number) => { a.push(v); if (a.length > HISTORY) a.shift(); };
@@ -61,7 +63,7 @@ export function SysMon({ settings }: WidgetProps<SysMonSettings>) {
 
   return (
     <div className="sysmon">
-      <div className="sysmon-gauges">
+      <div ref={gaugesRef} className="sysmon-gauges">
         <div className="sysmon-item fill-item">
           <Gauge value={s.cpu_usage} label="CPU">
             <div className="sysmon-meta" title={s.cpu_temp_source ?? "CPU 온도: LibreHardwareMonitor 실행 시 표시"}>

@@ -29,11 +29,18 @@ export function Gauge({ value, label, sub, size, stroke, children }: {
           fontSize={size * 0.24} fontWeight={500}>{value == null ? "—" : `${Math.round(v)}%`}</text>
       </svg>
       </Slot>
-      <div className="gauge-label">{label}</div>
-      {sub && <div className="gauge-sub">{sub}</div>}
-      {children}
+      <Text fill={fill}>
+        <div className="gauge-label">{label}</div>
+        {sub && <div className="gauge-sub">{sub}</div>}
+        {children}
+      </Text>
     </div>
   );
+}
+
+/** 채우기 모드의 글자 묶음 — 한 줄의 게이지들이 이 높이를 맞춘다(`core/useEqualHeights`) */
+function Text({ fill, children }: { fill: boolean; children: ReactNode }) {
+  return fill ? <div className="gauge-text">{children}</div> : <>{children}</>;
 }
 
 function Slot({ fill, children }: { fill: boolean; children: ReactNode }) {

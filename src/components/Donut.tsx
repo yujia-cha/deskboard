@@ -47,7 +47,9 @@ export function Donut({ slices, size: sizeProp, stroke: strokeProp, center, sub 
   return (
     <div className={fill ? "donut fill-side" : "donut"} style={fill ? undefined : { width: size, height: size }}>
       <Square fill={fill}>
-      <svg width={fill ? "100%" : size} height={fill ? "100%" : size} viewBox={`0 0 ${size} ${size}`} style={fill ? { display: "block" } : undefined}>
+      {/* 채우기 모드의 크기는 CSS(.fill-square > svg)가 정한다 — width="100%" 속성을 주면 카드 배율(zoom) 아래에서
+          원이 상자보다 크게 그려져 아래가 잘렸다. Gauge 와 같은 방식 */}
+      <svg width={fill ? undefined : size} height={fill ? undefined : size} viewBox={`0 0 ${size} ${size}`} style={fill ? { display: "block" } : undefined}>
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--track)" strokeWidth={stroke} />
         {drawn.map((s, i) => (
           <circle

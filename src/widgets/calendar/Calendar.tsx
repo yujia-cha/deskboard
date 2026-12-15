@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as RPointer
 import { invoke } from "@tauri-apps/api/core";
 import { addDays, addMonths, format, isSameMonth, startOfMonth, startOfWeek, subMonths } from "date-fns";
 import { ko } from "date-fns/locale";
-import { useEvent } from "../../core/ipc";
+import { useEvent, useProviderData } from "../../core/ipc";
 import { showToast } from "../../core/toast";
 import { Dialog } from "../../components/Dialog";
 import type { WidgetProps } from "../types";
@@ -11,13 +11,20 @@ import {
   addDayKey, addExcept, detachOccurrence, isOccurrence, occKey, seriesOf, spanLabel, spanLength, toSeries, validateEvent,
   type BarDrag, type SpanEvent,
 } from "./span";
+import { CHIP_LABEL, chipState, googleNotice, isGoogle, mergeEvents, type GcalList, type GcalStatus } from "./google";
+import { GoogleConnectDialog, GoogleEventDialog } from "./GoogleDialogs";
 import "./Calendar.css";
 
 export interface CalendarSettings extends Record<string, unknown> {
   weekStartsMonday: boolean;
   /** auto = 작으면 다가오는 일정 목록, 크면 월간 */
   view: "auto" | "month" | "agenda";
+  /** 구글 캘린더 일정을 함께 보인다 (연결은 앱 전체에 하나 — 위젯마다 보일지만 고른다) */
+  showGoogle: boolean;
 }
+
+/** 구글 일정을 이 간격으로 다시 읽는다 — 다른 기기에서 바꾼 일정이 따라오도록. 백엔드 캐시(5분)와 맞춘다. */
+const GOOGLE_REFRESH_MS = 5 * 60_000;
 
 /**
  * auto 에서 이보다 작으면 월간 대신 목록을 보여 준다 — 월간 6줄이 읽히지 않는 크기다.
@@ -104,6 +111,14 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
   /** 막대를 끄는 중 — 놓기 전까지는 미리보기(`preview`)만 바꾸고 저장하지 않는다. */
   const barDrag = useRef<{ occ: CalendarEvent; mode: BarDrag; from: string; cur: string } | null>(null);
   const [preview, setPreview] = useState<{ key: string; ev: CalendarEvent } | null>(null);
+  // ── 구글 캘린더 (읽기 전용) ──
+  const showGoogle = settings.showGoogle !== false; // 옛 저장값에는 키가 없다 → 보인다
+  const gStatus = useProviderData<GcalStatus>("gcal://status", "gcal_status");
+  const [gList, setGList] = useState<GcalList | null>(null);
+  const [gLoading, setGLoading] = useState(false);
+  const [gDialog, setGDialog] = useState(false);
+  const [gView, setGView] = useState<CalendarEvent | null>(null);
+  const [now, setNow] = useState(() => Date.now());
 
   const weekStartsOn = settings.weekStartsMonday ? 1 : 0;
   const gridStart = startOfWeek(cursor, { weekStartsOn });
@@ -112,24 +127,48 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
   const view = settings.view === "month" || settings.view === "agenda" ? settings.view
     : size.w < AGENDA_BELOW.w || size.h < AGENDA_BELOW.h ? "agenda" : "month";
 
+  // 목록 보기는 오늘부터 한 달을 본다 — 이미 시작한 여러 날 일정도 겹침 조회로 함께 온다
+  const [from, to] = view === "agenda"
+    ? [today, addDayKey(today, AGENDA_DAYS)]
+    : [dayKey(gridStart), dayKey(addDays(gridStart, 42))];
   const reload = useCallback(async () => {
-    // 목록 보기는 오늘부터 한 달을 본다 — 이미 시작한 여러 날 일정도 겹침 조회로 함께 온다
-    const [from, to] = view === "agenda"
-      ? [today, addDayKey(today, AGENDA_DAYS)]
-      : [dayKey(gridStart), dayKey(addDays(gridStart, 42))];
     try { setEvents(await invoke<CalendarEvent[]>("calendar_list", { from, to })); setError(null); }
     catch (e) { setError(`일정을 불러오지 못했어요: ${e}`); }
-  }, [gridStart.getTime(), view, today]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [from, to]);
   useEffect(() => { reload(); }, [reload]);
   useEvent("calendar://changed", reload);
 
+  // 구글 일정은 로컬과 따로 읽는다 — 느리거나 실패해도 로컬 일정은 바로 보인다.
+  // 같은 범위를 5분 안에 다시 물으면 백엔드가 캐시로 답한다(`force` 는 새로고침 버튼).
+  const gConnected = !!gStatus?.connected;
+  const reloadGoogle = useCallback(async (force = false) => {
+    if (!showGoogle || !gConnected) { setGList(null); return; }
+    setGLoading(true);
+    try { setGList(await invoke<GcalList>("gcal_list", { from, to, force })); }
+    catch (e) { setGList({ events: [], stale: true, error: String(e), fetched_at: null }); }
+    finally { setGLoading(false); setNow(Date.now()); }
+  }, [from, to, showGoogle, gConnected]);
+  useEffect(() => { reloadGoogle(); }, [reloadGoogle]);
+  useEvent("gcal://changed", useCallback(() => { reloadGoogle(); }, [reloadGoogle]));
+  useEffect(() => {
+    if (!showGoogle || !gConnected) return;
+    const t = setInterval(() => reloadGoogle(), GOOGLE_REFRESH_MS);
+    return () => clearInterval(t);
+  }, [reloadGoogle, showGoogle, gConnected]);
+  const gNotice = showGoogle ? googleNotice(gStatus, gList, now) : null;
+  const gChip = chipState(gStatus, gList, gLoading);
+  const all = mergeEvents(events, gList?.events, showGoogle && gConnected);
+
   // 끄는 동안에는 그 회차만 미리보기로 바꿔 그린다
-  const shown = preview ? events.map((e) => (occKey(e) === preview.key ? preview.ev : e)) : events;
+  const shown = preview ? all.map((e) => (occKey(e) === preview.key ? preview.ev : e)) : all;
   const selectedEvents = eventsOnDay(shown, selected);
   const showList = size.h >= 300;
   const bar = barMode(size, showList);
 
-  const openEvent = (ev: CalendarEvent | null) => { setError(null); setEditing(ev); setOrigin(ev); };
+  const openEvent = (ev: CalendarEvent | null) => {
+    if (ev && isGoogle(ev)) { setGView(ev); return; } // 구글 일정은 읽기 전용 보기로
+    setError(null); setEditing(ev); setOrigin(ev);
+  };
   const closeEditor = () => { setEditing(null); setOrigin(null); setError(null); };
 
   const save = async () => {
@@ -206,9 +245,10 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
   const onBarDown = (e: RPointerEvent, occ: CalendarEvent, mode: BarDrag) => {
     if (e.button !== 0) return;
     e.stopPropagation(); // 칸의 기간 고르기가 시작되지 않게
-    const from = dayAt(e.clientX, e.clientY);
-    if (!from) return;
-    barDrag.current = { occ, mode, from, cur: from };
+    if (isGoogle(occ)) { setGView(occ); return; } // 구글 일정은 끌지 않는다 — 누르면 보기
+    const at = dayAt(e.clientX, e.clientY);
+    if (!at) return;
+    barDrag.current = { occ, mode, from: at, cur: at };
   };
 
   /** 막대를 놓았다 — 제자리면 편집기를 열고, 옮겼으면 저장하고 되돌리기를 준다. 반복 회차면 범위를 묻는다. */
@@ -285,6 +325,24 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
 
   const openNew = (day: string) => openEvent(emptyEvent(keyToDate(day)));
   const listError = error && !editing ? error : null;
+  const googleChip = showGoogle && (
+    <button type="button" className={`cal-gchip ${gChip}`} onClick={() => setGDialog(true)}
+      aria-label={CHIP_LABEL[gChip]} title={CHIP_LABEL[gChip]} aria-busy={gChip === "busy"}>
+      G<i aria-hidden />
+    </button>
+  );
+  const googleBanner = gNotice && (
+    <div className="cal-error" role="alert">
+      {gNotice.text}{" "}
+      {gNotice.action === "retry"
+        ? <button onClick={() => reloadGoogle(true)} disabled={gLoading}>다시 시도</button>
+        : <button onClick={() => setGDialog(true)}>다시 연결</button>}
+    </div>
+  );
+  const googleDialogs = <>
+    {gDialog && <GoogleConnectDialog status={gStatus} onClose={() => setGDialog(false)} onRefresh={() => reloadGoogle(true)} />}
+    {gView && <GoogleEventDialog ev={gView} onClose={() => setGView(null)} />}
+  </>;
   const editor = editing && <Editor ev={editing} error={error} onChange={setEditing} onSave={save} onCancel={closeEditor} onRemove={remove} />;
   const scopeDialog = scope && (
     <Dialog
@@ -301,14 +359,18 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
   );
 
   if (view === "agenda") {
-    const items = agenda(events, today, Math.max(1, Math.floor((size.h - 34) / 22)));
+    const items = agenda(all, today, Math.max(1, Math.floor((size.h - 34) / 22)));
     return (
       <div className="cal cal-agenda">
         <div className="cal-list-head">
           <span>다가오는 일정</span>
-          <button onClick={() => openNew(today)} aria-label="일정 추가">＋</button>
+          <span className="cal-head-actions">
+            {googleChip}
+            <button onClick={() => openNew(today)} aria-label="일정 추가">＋</button>
+          </span>
         </div>
         {listError && <div className="cal-error" role="alert">{listError} <button onClick={reload}>다시 시도</button></div>}
+        {googleBanner}
         {items.length === 0 && !listError && <div className="dim">앞으로 {AGENDA_DAYS}일 동안 일정이 없어요</div>}
         <ul className="cal-agenda-list">
           {items.map(({ ev, when, ongoing }) => (
@@ -317,12 +379,14 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
                 <i style={{ background: ev.color || COLORS[0] }} />
                 <span className="cal-agenda-when">{when}</span>
                 <span className="cal-agenda-title">{ev.repeat && <span aria-label="반복">↻ </span>}{ev.title}</span>
+                {isGoogle(ev) && <span className="cal-gbadge" aria-label="구글 일정">G</span>}
               </button>
             </li>
           ))}
         </ul>
         {editor}
         {scopeDialog}
+        {googleDialogs}
       </div>
     );
   }
@@ -335,6 +399,7 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
           {format(cursor, "yyyy년 M월", { locale: ko })}
         </button>
         <button onClick={() => setCursor(addMonths(cursor, 1))} aria-label="다음 달">›</button>
+        {googleChip}
       </div>
 
       {listError && (
@@ -342,6 +407,7 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
           {listError} <button onClick={reload}>다시 시도</button>
         </div>
       )}
+      {googleBanner}
 
       <div className="cal-dows">
         {weeks[0].map((d) => (
@@ -382,8 +448,8 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
               <div className="cal-bars" aria-hidden>
                 {segments.map((s) => (
                   <div key={occKey(s.ev)}
-                    className={`cal-bar ${s.fromPrev ? "from-prev" : ""} ${s.toNext ? "to-next" : ""} ${preview?.ev === s.ev ? "dragging" : ""}`}
-                    title={bar.thin ? undefined : `${s.ev.title} — 끌어서 옮기기, 끝을 끌어 기간 조절`}
+                    className={`cal-bar ${s.fromPrev ? "from-prev" : ""} ${s.toNext ? "to-next" : ""} ${preview?.ev === s.ev ? "dragging" : ""} ${isGoogle(s.ev) ? "google" : ""}`}
+                    title={bar.thin ? undefined : isGoogle(s.ev) ? `${s.ev.title} — 구글 일정 (읽기 전용)` : `${s.ev.title} — 끌어서 옮기기, 끝을 끌어 기간 조절`}
                     onPointerDown={bar.thin ? undefined : (e) => onBarDown(e, s.ev, "move")}
                     style={{
                       left: `calc(${(s.col / 7) * 100}% + 2px)`, width: `calc(${(s.span / 7) * 100}% - 4px)`,
@@ -391,9 +457,9 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
                       background: s.ev.color || COLORS[0],
                     }}>
                     {!bar.thin && <>
-                      {!s.fromPrev && <span className="cal-bar-grip start" onPointerDown={(e) => onBarDown(e, s.ev, "start")} />}
+                      {!s.fromPrev && !isGoogle(s.ev) && <span className="cal-bar-grip start" onPointerDown={(e) => onBarDown(e, s.ev, "start")} />}
                       {s.fromPrev && "◂ "}{s.ev.repeat ? "↻ " : ""}{s.ev.title}{s.toNext && " ▸"}
-                      {!s.toNext && <span className="cal-bar-grip end" onPointerDown={(e) => onBarDown(e, s.ev, "end")} />}
+                      {!s.toNext && !isGoogle(s.ev) && <span className="cal-bar-grip end" onPointerDown={(e) => onBarDown(e, s.ev, "end")} />}
                     </>}
                   </div>
                 ))}
@@ -419,7 +485,9 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
                 <i style={{ background: e.color || COLORS[0] }} />
                 {!span && <span className="cal-ev-time">{e.all_day ? "종일" : e.starts_at.slice(11, 16)}</span>}
                 <span className="cal-ev-title">{e.repeat && <span aria-label="반복">↻ </span>}{e.title}{span && <span className="cal-ev-span"> · {span}</span>}</span>
-                <button title="삭제" aria-label={`${e.title} 삭제`} onClick={(ev) => { ev.stopPropagation(); remove(e); }}>✕</button>
+                {isGoogle(e)
+                  ? <span className="cal-gbadge" aria-label="구글 일정 (읽기 전용)" title={e.calendar_name}>G</span>
+                  : <button title="삭제" aria-label={`${e.title} 삭제`} onClick={(ev) => { ev.stopPropagation(); remove(e); }}>✕</button>}
               </div>
             );
           })}
@@ -428,6 +496,7 @@ export function Calendar({ settings, size }: WidgetProps<CalendarSettings>) {
 
       {editor}
       {scopeDialog}
+      {googleDialogs}
     </div>
   );
 }

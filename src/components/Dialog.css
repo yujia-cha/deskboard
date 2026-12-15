@@ -44,3 +44,4 @@
 .dialog-option-title { display: block; font-weight: var(--fw-bold); font-size: var(--fs-sub); }
 .dialog-option-detail { display: block; color: var(--text-dim); font-size: var(--fs-label); margin-top: 2px; line-height: 1.45; }
 .dialog-option-body { padding: 0 12px 12px 34px; display: flex; flex-direction: column; gap: 6px; }
+.dialog-actions button:disabled { opacity: .45; cursor: default; filter: none; }

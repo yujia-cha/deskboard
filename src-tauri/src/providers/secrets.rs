@@ -1,6 +1,6 @@
 //! 토큰을 디스크에 암호화해 둔다 (Windows DPAPI).
 //!
-//! 토큰 파일은 전부 여기를 거친다: `github.dat` · `spotify.dat` · `claude.dat`.
+//! 토큰 파일은 전부 여기를 거친다: `github.dat` · `spotify.dat` · `claude.dat` · `google.dat`.
 //! 예전 버전이 평문으로 쓰던 `spotify.json` / `claude.json` 은 처음 읽을 때
 //! `load_migrating` 이 암호화 파일로 옮기고 **평문을 지운다** (백업을 남기지 않는다 — 사용자 결정.
 //! 그래서 이 버전 이전으로 롤백하면 Spotify·Claude 는 다시 로그인해야 한다).

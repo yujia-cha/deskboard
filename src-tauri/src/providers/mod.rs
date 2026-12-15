@@ -11,6 +11,7 @@ pub mod activity;
 pub mod calendar;
 pub mod claude_usage;
 pub mod folders;
+pub mod gcal;
 pub mod media;
 pub mod github;
 pub mod notes;
@@ -52,6 +53,7 @@ pub fn all() -> Vec<Box<dyn Provider>> {
         Box::new(sysmon::SysmonProvider),
         Box::new(claude_usage::ClaudeUsageProvider),
         Box::new(calendar::CalendarProvider),
+        Box::new(gcal::GcalProvider),
         Box::new(spotify::SpotifyProvider),
         Box::new(folders::FoldersProvider),
         Box::new(weather::WeatherProvider),

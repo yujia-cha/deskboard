@@ -1,0 +1,57 @@
+/*
+ * 남은 칸 채우기 — 위젯의 "주인공"(게이지·도넛·앨범 아트)이 쓰고 남은 자리를 가져가게 한다.
+ *
+ * 크기를 숫자로 추정하지 않는다. 다른 줄(라벨·목록·버튼)은 제 내용만큼 자리를 잡고,
+ * 칸(.fill-slot)이 flex 로 나머지를 받은 뒤 그 칸의 짧은 변에 맞춘 정사각형을 그린다.
+ * 그래서 줄이 늘거나 줄어도(디스크 추가, 오류 문구, 목록 개수) 다시 계산할 것이 없다.
+ *
+ * - 세로로 쌓는 곳: 칸이 컨테이너(container-type: size)라 `cqw`/`cqh` 로 짧은 변을 읽는다.
+ * - 가로로 놓는 곳(아트 + 곡 정보): .fill-side — 줄 높이에 맞춰 늘어난 높이로 너비를 정한다
+ *   (aspect-ratio 는 늘어난 교차축 크기를 확정 크기로 본다).
+ */
+.fill-slot {
+  flex: 1 1 0; min-width: 0; min-height: var(--fill-min, 40px);
+  align-self: stretch; /* 크기 격리라 제 내용 너비가 0 — 부모가 가운데 정렬이어도 폭을 채워야 한다 */
+  container-type: size; display: grid; place-items: center;
+}
+.fill-square { width: min(100cqw, 100cqh); aspect-ratio: 1; }
+/* overflow: visible — 일부 크기에서 원이 상자보다 몇 px 크게 그려져(바깥 획이 viewBox 끝에 닿는다) 아래·왼쪽이 평평하게 잘렸다 */
+.fill-square > svg { display: block; width: 100%; height: 100%; overflow: visible; }
+
+.fill-side {
+  flex: 0 0 auto; align-self: stretch; aspect-ratio: 1;
+  min-height: var(--fill-min, 48px); max-width: var(--fill-max-w, 45%);
+  container-type: size; display: grid; place-items: center; /* 너비가 막히면 안의 정사각형이 가운데 선다 */
+}
+
+/*
+ * 게이지 열(.fill-item) — 가로로 몇 개를 나란히 둘 때. 칸 높이의 상한은 열 너비(100cqw)라서
+ * 너비가 먼저 막히면 남는 높이가 게이지+라벨 묶음 위아래로 고르게 간다(게이지와 라벨 사이가 벌어지지 않게).
+ */
+/* 칸이 좁으면 라벨은 줄을 바꾼다 — 한 줄 고정이면 이웃 게이지 라벨과 겹쳤다. 한글은 낱말 단위로(keep-all) */
+.fill-item { text-align: center; word-break: keep-all; overflow-wrap: anywhere; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; container-type: inline-size; }
+.fill-item .gauge-fill { flex: 1 1 0; min-height: 0; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+/* 글자 묶음은 한 줄의 가장 긴 것에 맞춘다(--text-h, core/useEqualHeights) — 라벨이 줄을 바꾼
+   게이지만 위로 올라가지 않게. 윗선부터 채워 라벨끼리도 나란하다. */
+.gauge-text { min-height: var(--text-h, 0px); display: flex; flex-direction: column; align-items: center; justify-content: flex-start; }
+/* 기준 크기는 0 에서 자라고 상한만 너비 — 기준을 100cqw 로 두면 그게 최소 높이로 잡혀 라벨이 밀려났다 */
+.fill-item .fill-slot { flex: 1 1 0; max-height: 100cqw; }
+
+/*
+ * 덤 섹션(.fit-rest) — **통째로 들어갈 때만** 보인다. 세로로 감싸는(column wrap) flex 라서
+ * 남은 높이에 다 안 들어가는 자식은 다음 열(오른쪽, 잘림)로 밀려 보이지 않는다.
+ * 반쯤 잘린 줄이 남지 않고, "높이가 N 이상이면 보인다" 같은 문턱이 필요 없다.
+ * 자식은 적은 순서대로 접힌다 — 중요한 것을 앞에 둔다.
+ * 기본 높이는 자식이 보이는 데 필요한 만큼(auto)이고, 모자라면 **이 칸이 먼저** 줄어든다(shrink 100).
+ * 하나도 안 들어가면 `core/useFitRest` 가 칸째 숨겨(`.fit-rest-off`) 빈 띠 없이 주인공이 가져간다.
+ */
+.fit-rest {
+  flex: 1 100 auto; min-height: 0; min-width: 0;
+  display: flex; flex-flow: column wrap; align-content: flex-start; overflow: hidden;
+}
+.fit-rest > * { width: 100%; }
+/* 한 줄(열)에는 항목이 최소 하나 들어간다 — 첫 자식이 안 맞아도 첫 열에 남아 반쯤 잘린다.
+   높이 0 인 보초를 첫 항목으로 두어 실제 자식이 모두 밀려날 수 있게 한다. */
+.fit-rest::before { content: ""; width: 100%; height: 0; }
+
+.fit-rest.fit-rest-off { display: none; }

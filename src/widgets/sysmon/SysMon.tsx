@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invokeInOrder, useProviderEvent } from "../../core/ipc";
 import { Gauge } from "../../components/Gauge";
+import { useEqualHeights } from "../../core/useEqualHeights";
 import { Sparkline } from "../../components/Sparkline";
 import type { WidgetProps } from "../types";
 import { formatBytes, formatRate, rateCeiling, shortProcName } from "./format";
@@ -26,12 +27,13 @@ interface SensorSample {
 const HISTORY = 30; // 2초 간격 × 30 = 60초
 const gb = (b: number) => (b / 1024 ** 3).toFixed(1);
 
-export function SysMon({ settings, size }: WidgetProps<SysMonSettings>) {
+export function SysMon({ settings }: WidgetProps<SysMonSettings>) {
   useSysmonActive();
   const s = useProviderEvent<SensorSample>("sysmon://update");
   const hist = useRef<{ cpu: number[]; gpu: number[]; mem: number[]; down: number[]; up: number[] }>(
     { cpu: [], gpu: [], mem: [], down: [], up: [] });
   const [, tick] = useState(0);
+  const gaugesRef = useEqualHeights<HTMLDivElement>(".gauge-text"); // 라벨 줄 수가 달라도 게이지가 나란히
   useEffect(() => {
     if (!s) return;
     const push = (a: number[], v: number) => { a.push(v); if (a.length > HISTORY) a.shift(); };
@@ -53,7 +55,6 @@ export function SysMon({ settings, size }: WidgetProps<SysMonSettings>) {
 
   const memPct = (s.mem_used / s.mem_total) * 100;
   const showGpu = settings.showGpu && !!s.gpu;
-  const gaugeSize = Math.max(56, Math.min(110, (size.w - 48) / (showGpu ? 3 : 2) - 16, size.h * 0.5));
   const wanted = (settings.disks || "C:").split(",").map((d) => d.trim().toUpperCase().replace(/[\\/]+$/, "")).map((d) => (d.length === 1 ? `${d}:` : d)).filter(Boolean);
   const disks = wanted.map((m) => s.disks.find((d) => d.mount === m)).filter((d): d is DiskSample => !!d);
   const temp = (t: number | null) => t == null ? null : <span className={`temp ${t >= 85 ? "hot" : t >= 70 ? "warm" : ""}`}>{Math.round(t)}°C</span>;
@@ -62,27 +63,30 @@ export function SysMon({ settings, size }: WidgetProps<SysMonSettings>) {
 
   return (
     <div className="sysmon">
-      <div className="sysmon-gauges">
-        <div className="sysmon-item">
-          <Gauge value={s.cpu_usage} label="CPU" size={gaugeSize} />
-          <div className="sysmon-meta" title={s.cpu_temp_source ?? "CPU 온도: LibreHardwareMonitor 실행 시 표시"}>
-            {temp(s.cpu_temp_c) ?? <span className="dim">온도 없음</span>}
-          </div>
+      <div ref={gaugesRef} className="sysmon-gauges">
+        <div className="sysmon-item fill-item">
+          <Gauge value={s.cpu_usage} label="CPU">
+            <div className="sysmon-meta" title={s.cpu_temp_source ?? "CPU 온도: LibreHardwareMonitor 실행 시 표시"}>
+              {temp(s.cpu_temp_c) ?? <span className="dim">온도 없음</span>}
+            </div>
+          </Gauge>
         </div>
         {showGpu && s.gpu && (
-          <div className="sysmon-item">
-            <Gauge value={s.gpu.usage} label="GPU" size={gaugeSize} />
-            <div className="sysmon-meta" title={s.gpu.name}>
-              {temp(s.gpu.temp_c)}
-              {s.gpu.mem_used_mb != null && s.gpu.mem_total_mb != null && (
-                <span className="dim"> {(s.gpu.mem_used_mb / 1024).toFixed(1)}/{(s.gpu.mem_total_mb / 1024).toFixed(0)}G</span>
-              )}
-            </div>
+          <div className="sysmon-item fill-item">
+            <Gauge value={s.gpu.usage} label="GPU">
+              <div className="sysmon-meta" title={s.gpu.name}>
+                {temp(s.gpu.temp_c)}
+                {s.gpu.mem_used_mb != null && s.gpu.mem_total_mb != null && (
+                  <span className="dim"> {(s.gpu.mem_used_mb / 1024).toFixed(1)}/{(s.gpu.mem_total_mb / 1024).toFixed(0)}G</span>
+                )}
+              </div>
+            </Gauge>
           </div>
         )}
-        <div className="sysmon-item">
-          <Gauge value={memPct} label="RAM" size={gaugeSize} />
-          <div className="sysmon-meta"><span className="dim">{gb(s.mem_used)} / {gb(s.mem_total)} GB</span></div>
+        <div className="sysmon-item fill-item">
+          <Gauge value={memPct} label="RAM">
+            <div className="sysmon-meta"><span className="dim">{gb(s.mem_used)} / {gb(s.mem_total)} GB</span></div>
+          </Gauge>
         </div>
       </div>
 

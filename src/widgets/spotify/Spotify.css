@@ -1,8 +1,13 @@
-.sp { height: 100%; display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-label); }
-.sp-now { display: flex; gap: 12px; align-items: stretch; flex: 0 0 auto; }
-.sp-art { flex: 0 0 auto; border-radius: 10px; overflow: hidden; background: var(--fill); display: flex; align-items: center; justify-content: center; font-size: 24px; color: var(--text-dim); }
+.sp { container-type: inline-size; height: 100%; display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-label); }
+/* 곡 줄이 남은 높이를 받고(앨범 아트가 그만큼 커진다), 목록은 제 내용만큼 — 길면 줄어들며 스크롤 */
+.sp-now { display: flex; gap: 12px; align-items: stretch; flex: 100 0 auto; max-height: 45cqw; }
+/* ↑ 남는 높이는 곡 줄이 먼저(성장 비율 100:1) — 아트 너비 상한(45%)에 닿으면 나머지는 목록으로 간다.
+   목록 칸(.fit-rest)은 두 줄이 들어갈 때만 보이고, 안 들어가면 칸째 접힌다.
+     max-height 보다 내용 최소 높이(min-height: auto)가 이기므로 곡 정보가 잘리지는 않는다. */
+.sp-art-slot { --fill-max-w: 45%; }
+.sp-art { border-radius: 10px; overflow: hidden; background: var(--fill); display: flex; align-items: center; justify-content: center; font-size: 24px; color: var(--text-dim); }
 .sp-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.sp-info { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 4px; }
+.sp-info { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
 .sp-title { font-size: var(--fs-title); font-weight: var(--fw-title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sp-artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sp-controls { display: flex; align-items: center; gap: 4px; }
@@ -11,7 +16,7 @@
 .sp-controls .sp-play { background: var(--text); color: var(--on-text); width: 30px; height: 30px; }
 .sp-controls .sp-icon { color: var(--text-dim); font-size: var(--fs-label); }
 .sp-error { color: var(--danger); font-size: var(--fs-meta); }
-.sp-lists { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--border); padding-top: 6px; }
+.sp-lists { flex: 1 1 calc(2 * 34px + 10px); min-height: calc(2 * 34px + 10px); overflow: auto; display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--border); padding-top: 6px; }
 .sp-list { display: flex; align-items: center; gap: 8px; background: transparent; border: 0; color: var(--text); text-align: left; padding: 4px 6px; border-radius: 8px; }
 .sp-list:hover { background: var(--fill); }
 .sp-list.on { background: color-mix(in srgb, var(--brand-spotify) 15%, transparent); }
@@ -26,3 +31,5 @@
 .sp-login button.primary { background: var(--brand-spotify); color: var(--on-light); font-weight: var(--fw-title); }
 .sp-login button:disabled { opacity: .5; cursor: default; }
 .sp-login-row { display: flex; align-items: center; gap: 10px; }
+/* 목록이 짧으면 줄이 남는 높이를 나눠 가진다(줄당 최대 56px) */
+.sp-list { flex: 1 1 0; min-height: 34px; max-height: 56px; }

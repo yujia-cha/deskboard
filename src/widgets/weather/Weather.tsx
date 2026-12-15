@@ -24,7 +24,7 @@ interface Sample {
 const round = (n: number) => (Number.isFinite(n) ? Math.round(n) : null);
 const deg = (n: number) => { const r = round(n); return r === null ? "—" : `${r}°`; };
 
-export function Weather({ instanceId, settings, size, editing }: WidgetProps<WeatherSettings>) {
+export function Weather({ instanceId, settings, editing }: WidgetProps<WeatherSettings>) {
   const [w, setW] = useState<Sample | null>(null);
   const [picking, setPicking] = useState(false);
   const hasPlace = validPlace(settings.lat, settings.lon) !== null;
@@ -59,9 +59,10 @@ export function Weather({ instanceId, settings, size, editing }: WidgetProps<Wea
   if (!w) return <div className="dim">날씨를 가져오는 중…</div>;
   if (w.error) return <div className="wx-error">{w.error}</div>;
 
-  // 좁으면 시간별 예보를 줄이거나 숨긴다
-  const hourSlots = Math.max(0, Math.min(w.hourly.length, Math.floor((size.w - 110) / 42)));
-  const showHourly = settings.showHourly && hourSlots >= 3 && size.h >= 130;
+  // 시간별 예보를 몇 칸 보일지, 아예 보일지는 숫자로 정하지 않는다 — CSS 가 실제 남은 자리로 정한다
+  // 칸 수는 너비가 정하고(Weather.css, 안 들어가는 칸은 높이 0 줄로 감춰진다), 높이가 모자라면
+  // 카드의 넘침 보정(WidgetFrame)이 내용 배율을 줄인다 — 예전엔 안쪽 높이 130 문턱 탓에 기본 크기에서 늘 숨었다.
+  const showHourly = settings.showHourly && w.hourly.length > 0;
 
   return (
     <div className="wx">
@@ -86,7 +87,7 @@ export function Weather({ instanceId, settings, size, editing }: WidgetProps<Wea
 
       {showHourly && (
         <div className="wx-hours">
-          {w.hourly.slice(0, hourSlots).map((h, i) => (
+          {w.hourly.map((h, i) => (
             <div className="wx-hour" key={`${h.hour}-${i}`}>
               <span className="wx-hour-time dim">{i === 0 ? "지금" : `${h.hour}시`}</span>
               <span className="wx-hour-temp">{deg(h.temp_c)}</span>

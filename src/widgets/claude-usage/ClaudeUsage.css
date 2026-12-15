@@ -1,8 +1,7 @@
 .cu { height: 100%; display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-label); }
-.cu-gauges { flex: 1 1 auto; min-height: 0; display: flex; justify-content: space-around; align-items: center; gap: 8px; }
-.cu-gauge { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.cu-gauge .gauge-label { white-space: nowrap; }
-.cu-reset { font-size: var(--fs-micro); white-space: nowrap; }
+.cu-gauges { flex: 1 1 auto; display: flex; align-items: stretch; gap: 8px; }
+.cu-gauge .fill-slot { --fill-min: 44px; }
+.cu-reset { font-size: var(--fs-micro); }
 .cu-foot { display: flex; justify-content: space-between; align-items: center; font-size: var(--fs-micro); }
 .cu-foot button { background: transparent; border: 0; color: var(--text-dim); padding: 0 4px; border-radius: 6px; }
 .cu-foot button:hover { color: var(--text); background: var(--fill-hover); }

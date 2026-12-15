@@ -60,8 +60,8 @@ export function Weather({ instanceId, settings, size, editing }: WidgetProps<Wea
   if (w.error) return <div className="wx-error">{w.error}</div>;
 
   // 좁으면 시간별 예보를 줄이거나 숨긴다
-  const hourSlots = Math.max(0, Math.min(w.hourly.length, Math.floor((size.w - 110) / 42)));
-  const showHourly = settings.showHourly && hourSlots >= 3 && size.h >= 130;
+  const hourSlots = Math.max(0, Math.min(w.hourly.length, Math.floor(size.w / 48)));
+  const showHourly = settings.showHourly && hourSlots >= 3 && size.h >= 100; // size 는 여백을 뺀 안쪽 높이 — 130 이면 기본 크기(150)에서 늘 숨었다
 
   return (
     <div className="wx">

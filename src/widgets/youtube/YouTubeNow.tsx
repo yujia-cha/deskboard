@@ -49,7 +49,7 @@ export function YouTubeNow({ settings, size }: WidgetProps<YouTubeNowSettings>) 
     await invoke("media_seek", { appId, positionMs: Math.round(positionMs) });
   };
   const source = classify(appId);
-  const artSize = Math.max(48, Math.min(110, size.h * 0.55));
+  const artSize = Math.max(48, Math.min(160, size.w * 0.4, size.h - 26));
   const subtitle = [session.artist, session.album].filter(Boolean).join(" · ");
 
   return (

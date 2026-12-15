@@ -26,3 +26,12 @@
 .sp-login button.primary { background: var(--brand-spotify); color: var(--on-light); font-weight: var(--fw-title); }
 .sp-login button:disabled { opacity: .5; cursor: default; }
 .sp-login-row { display: flex; align-items: center; gap: 10px; }
+
+/* 아트가 커지면 곡 정보도 한 단계 키워 왼쪽 그림과 무게를 맞춘다 */
+.sp-big .sp-title { font-size: var(--fs-value); line-height: var(--lh-tight); white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.sp-big .sp-artist { font-size: var(--fs-sub); }
+.sp-big .sp-art { font-size: 40px; }
+.sp-big .sp-controls { flex-wrap: nowrap; }
+/* 목록이 짧으면 줄이 남는 높이를 나눠 가진다(최대 56px) — 2개뿐이어도 아래가 비지 않는다 */
+.sp-list { flex: 1 1 0; min-height: 34px; max-height: 56px; }
+.sp-big .sp-list img, .sp-big .sp-list-ph { width: 36px; height: 36px; }

@@ -53,7 +53,13 @@ export function SysMon({ settings, size }: WidgetProps<SysMonSettings>) {
 
   const memPct = (s.mem_used / s.mem_total) * 100;
   const showGpu = settings.showGpu && !!s.gpu;
-  const gaugeSize = Math.max(56, Math.min(110, (size.w - 48) / (showGpu ? 3 : 2) - 16, size.h * 0.5));
+  // 게이지는 이 위젯의 주인공이다 — 다른 줄이 쓰고 남은 높이를 전부 가져간다(예전엔 110px·높이 50% 에서 멈춰
+  // 아래에 빈 띠가 남았다). 고정 줄: 라벨+메타 ≈ 36px, 디스크 줄 ≈ 18px, 다른 섹션은 대략 높이.
+  const cols = showGpu ? 3 : 2;
+  const wantedDisks = (settings.disks || "C:").split(",").filter((d) => d.trim()).length;
+  const fixedH = 36 + wantedDisks * 18 + (settings.showCores ? 30 : 0) + (settings.showNet && s.net ? 44 : 0)
+    + (settings.showTop ? settings.topCount * 15 + 8 : 0) + (settings.showHistory ? 48 : 0) + 8;
+  const gaugeSize = Math.max(56, Math.min(170, (size.w - 8 * (cols - 1)) / cols - 8, size.h - fixedH));
   const wanted = (settings.disks || "C:").split(",").map((d) => d.trim().toUpperCase().replace(/[\\/]+$/, "")).map((d) => (d.length === 1 ? `${d}:` : d)).filter(Boolean);
   const disks = wanted.map((m) => s.disks.find((d) => d.mount === m)).filter((d): d is DiskSample => !!d);
   const temp = (t: number | null) => t == null ? null : <span className={`temp ${t >= 85 ? "hot" : t >= 70 ? "warm" : ""}`}>{Math.round(t)}°C</span>;

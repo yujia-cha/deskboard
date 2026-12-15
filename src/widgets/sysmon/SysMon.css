@@ -1,4 +1,5 @@
-.sysmon { height: 100%; display: flex; flex-direction: column; gap: 8px; }
+/* 늘어날 섹션(히스토리)이 없으면 남는 높이를 사이사이에 나눠 아래쪽 빈 띠를 없앤다 */
+.sysmon { height: 100%; display: flex; flex-direction: column; gap: 8px; justify-content: space-evenly; }
 .sysmon-gauges { display: flex; justify-content: space-around; align-items: flex-start; flex: 0 0 auto; }
 .sysmon-item { display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .sysmon-meta { font-size: var(--fs-label); min-height: 16px; }

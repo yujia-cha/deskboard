@@ -5,3 +5,4 @@
 .clock-blocks { gap: 10px; }
 .clock-dots { display: flex; align-items: flex-end; gap: 6px; }
 .clock-ampm { font-size: var(--fs-label); color: var(--text-dim); padding-bottom: 2px; }
+.clock-lines { display: flex; flex-direction: column; align-items: center; }

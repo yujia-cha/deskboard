@@ -5,8 +5,10 @@ import "./Fill.css";
 /**
  * `size` 를 주면 그 크기(px)로, 안 주면 **남은 칸을 채운다**(`Fill.css`) — 부모가 세로 flex 여야 한다.
  */
-export function Gauge({ value, label, sub, size, stroke }: {
+export function Gauge({ value, label, sub, size, stroke, children }: {
   value: number | null; label: string; sub?: string; size?: number; stroke?: number;
+  /** 라벨 아래에 붙일 줄(온도·리셋 시각 등) — 채우기 모드에서 게이지와 한 묶음으로 가운데 선다 */
+  children?: ReactNode;
 }) {
   const fill = size === undefined;
   if (fill) { size = 100; stroke = stroke ?? 9; } // viewBox 단위 — 화면 크기는 칸이 정한다
@@ -29,6 +31,7 @@ export function Gauge({ value, label, sub, size, stroke }: {
       </Slot>
       <div className="gauge-label">{label}</div>
       {sub && <div className="gauge-sub">{sub}</div>}
+      {children}
     </div>
   );
 }

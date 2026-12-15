@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { WidgetProps } from "../types";
-import { DotDigits, fitCell, type GridStyle } from "./DotDigits";
+import { DotDigits, layoutDigits, type GridStyle } from "./DotDigits";
 import { WordClock } from "./WordClock";
 import { BinaryClock, FibonacciClock } from "./OddClocks";
 import "./Clock.css";
@@ -90,12 +90,21 @@ export function Clock({ settings, size }: WidgetProps<ClockSettings>) {
   if (isGrid(settings.digitStyle) && /^[\d: ]+$/.test(digits)) {
     const style = settings.digitStyle;
     const showAmPm = !!m && settings.dateFormat !== "mono";
-    const cell = fitCell(digits, size.w - 8 - (showAmPm ? 28 : 0), faceH, style);
+    const faceW = size.w - 8 - (showAmPm ? 28 : 0);
+    // 카드 모양에 맞춰 한 줄/두 줄 중 숫자가 더 크게 나오는 쪽을 고른다 — 정사각형·세로 카드에서
+    // 한 줄이면 너비에 막혀 위아래가 텅 비었다. 크기는 지금 카드 크기로 매번 계산한다.
+    const { lines, cell } = layoutDigits(digits, faceW, faceH, style);
+    const dot = settings.dotChar?.trim() || "■";
     return (
       <div className={`clock clock-${style}`}>
         <div className="clock-dots">
-          <DotDigits text={digits} cell={cell} style={style} dot={settings.dotChar?.trim() || "■"}
-            color={color} glow={(settings.glow ?? 60) / 100} />
+          {lines.length === 1
+            ? <DotDigits text={lines[0]} cell={cell} style={style} dot={dot} color={color} glow={(settings.glow ?? 60) / 100} />
+            : (
+              <div className="clock-lines" style={{ gap: cell * 2 }}>
+                {lines.map((l, i) => <DotDigits key={i} text={l} cell={cell} style={style} dot={dot} color={color} glow={(settings.glow ?? 60) / 100} />)}
+              </div>
+            )}
           {showAmPm && <span className="clock-ampm">{m![2].toUpperCase()}</span>}
         </div>
         {dateEl}
@@ -111,3 +120,4 @@ export function Clock({ settings, size }: WidgetProps<ClockSettings>) {
     </div>
   );
 }
+

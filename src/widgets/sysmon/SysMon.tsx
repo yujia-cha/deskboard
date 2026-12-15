@@ -62,26 +62,29 @@ export function SysMon({ settings }: WidgetProps<SysMonSettings>) {
   return (
     <div className="sysmon">
       <div className="sysmon-gauges">
-        <div className="sysmon-item">
-          <Gauge value={s.cpu_usage} label="CPU" />
-          <div className="sysmon-meta" title={s.cpu_temp_source ?? "CPU 온도: LibreHardwareMonitor 실행 시 표시"}>
-            {temp(s.cpu_temp_c) ?? <span className="dim">온도 없음</span>}
-          </div>
+        <div className="sysmon-item fill-item">
+          <Gauge value={s.cpu_usage} label="CPU">
+            <div className="sysmon-meta" title={s.cpu_temp_source ?? "CPU 온도: LibreHardwareMonitor 실행 시 표시"}>
+              {temp(s.cpu_temp_c) ?? <span className="dim">온도 없음</span>}
+            </div>
+          </Gauge>
         </div>
         {showGpu && s.gpu && (
-          <div className="sysmon-item">
-            <Gauge value={s.gpu.usage} label="GPU" />
-            <div className="sysmon-meta" title={s.gpu.name}>
-              {temp(s.gpu.temp_c)}
-              {s.gpu.mem_used_mb != null && s.gpu.mem_total_mb != null && (
-                <span className="dim"> {(s.gpu.mem_used_mb / 1024).toFixed(1)}/{(s.gpu.mem_total_mb / 1024).toFixed(0)}G</span>
-              )}
-            </div>
+          <div className="sysmon-item fill-item">
+            <Gauge value={s.gpu.usage} label="GPU">
+              <div className="sysmon-meta" title={s.gpu.name}>
+                {temp(s.gpu.temp_c)}
+                {s.gpu.mem_used_mb != null && s.gpu.mem_total_mb != null && (
+                  <span className="dim"> {(s.gpu.mem_used_mb / 1024).toFixed(1)}/{(s.gpu.mem_total_mb / 1024).toFixed(0)}G</span>
+                )}
+              </div>
+            </Gauge>
           </div>
         )}
-        <div className="sysmon-item">
-          <Gauge value={memPct} label="RAM" />
-          <div className="sysmon-meta"><span className="dim">{gb(s.mem_used)} / {gb(s.mem_total)} GB</span></div>
+        <div className="sysmon-item fill-item">
+          <Gauge value={memPct} label="RAM">
+            <div className="sysmon-meta"><span className="dim">{gb(s.mem_used)} / {gb(s.mem_total)} GB</span></div>
+          </Gauge>
         </div>
       </div>
 

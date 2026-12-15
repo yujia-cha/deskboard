@@ -1,10 +1,7 @@
 .sysmon { height: 100%; display: flex; flex-direction: column; gap: 8px; }
 /* 게이지 줄이 주인공 — 다른 섹션이 제 내용만큼 쓰고 남은 높이를 전부 받는다(Fill.css) */
 .sysmon-gauges { display: flex; gap: 8px; align-items: stretch; flex: 1 1 0; }
-/* 칸 높이는 칸 너비가 상한(100cqw) — 너비가 먼저 막히면 남는 높이는 게이지+라벨 묶음 위아래로 고르게 */
-.sysmon-item { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; container-type: inline-size; }
-.sysmon-item .gauge-fill { flex: 0 1 auto; min-height: 0; width: 100%; display: flex; flex-direction: column; align-items: center; }
-.sysmon-item .fill-slot { flex: 0 1 100cqw; --fill-min: 56px; } /* 섹션을 다 켜도 게이지는 이보다 작아지지 않는다 — 넘치면 카드가 내용 배율을 줄인다 */
+.sysmon-item .fill-slot { --fill-min: 56px; } /* 섹션을 다 켜도 게이지는 이보다 작아지지 않는다 — 넘치면 카드가 내용 배율을 줄인다 */
 .sysmon-meta { font-size: var(--fs-label); min-height: 16px; }
 .gauge { display: flex; flex-direction: column; align-items: center; }
 .gauge-label { font-size: var(--fs-label); color: var(--text-dim); margin-top: 2px; }

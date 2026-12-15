@@ -22,3 +22,12 @@
   min-height: var(--fill-min, 48px); max-width: var(--fill-max-w, 45%);
   container-type: size; display: grid; place-items: center; /* 너비가 막히면 안의 정사각형이 가운데 선다 */
 }
+
+/*
+ * 게이지 열(.fill-item) — 가로로 몇 개를 나란히 둘 때. 칸 높이의 상한은 열 너비(100cqw)라서
+ * 너비가 먼저 막히면 남는 높이가 게이지+라벨 묶음 위아래로 고르게 간다(게이지와 라벨 사이가 벌어지지 않게).
+ */
+.fill-item { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; container-type: inline-size; }
+.fill-item .gauge-fill { flex: 1 1 0; min-height: 0; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+/* 기준 크기는 0 에서 자라고 상한만 너비 — 기준을 100cqw 로 두면 그게 최소 높이로 잡혀 라벨이 밀려났다 */
+.fill-item .fill-slot { flex: 1 1 0; max-height: 100cqw; }

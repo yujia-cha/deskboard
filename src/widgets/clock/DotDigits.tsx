@@ -99,3 +99,18 @@ export function fitCell(text: string, w: number, h: number, style: GridStyle = "
   const cols = [...text].reduce((n, ch) => n + (font.glyphs[ch] ?? font.glyphs[" "])[0].length, 0) + Math.max(0, text.length - 1);
   return Math.max(3, Math.floor(Math.min(w / cols, h / font.rows)));
 }
+
+/**
+ * 한 줄("12:34")과 두 줄("12" / "34", 초가 있으면 "12:34" / "56") 중 칸이 더 큰 배치.
+ * 두 줄은 사이 간격(칸 2개)까지 넣어 잰다. 비슷하면(15% 안) 한 줄 — 크기를 조금 바꿀 때 오가지 않게.
+ */
+export function layoutDigits(digits: string, w: number, h: number, style: GridStyle): { lines: string[]; cell: number } {
+  const one = fitCell(digits, w, h, style);
+  const parts = digits.split(":");
+  if (parts.length < 2) return { lines: [digits], cell: one };
+  const lines = parts.length === 2 ? [parts[0], parts[1]] : [parts.slice(0, 2).join(":"), parts.slice(2).join(":")];
+  const rows = FONTS[style].rows;
+  // 두 줄 높이 = 2 × rows × cell + 간격 2 × cell
+  const two = Math.min(...lines.map((l) => fitCell(l, w, ((h / (2 * rows + 2)) * rows), style)));
+  return two > one * 1.15 ? { lines, cell: two } : { lines: [digits], cell: one };
+}
